@@ -250,3 +250,12 @@ textarea.input{min-height:80px;resize:vertical}
 .labels .label{width:auto;box-shadow:none;border:1px dashed #9aa;break-inside:avoid;padding:10px}
 .labels .label .q{width:120px}
 .labels .label .code{font-size:16px}
+
+/* indicadores con semáforo */
+.kpi.ind{text-align:left;border-left:4px solid var(--line);cursor:pointer;font:inherit;color:inherit}
+.kpi.ind .n{font-size:24px;margin:2px 0}
+.kpi.ind .sem{width:12px;height:12px;border-radius:50%;background:var(--muted);flex:none}
+.kpi.ind.ok{border-left-color:var(--ok)} .kpi.ind.ok .sem{background:var(--ok)} .kpi.ind.ok .n{color:var(--ok)}
+.kpi.ind.warn{border-left-color:var(--warn)} .kpi.ind.warn .sem{background:var(--warn)} .kpi.ind.warn .n{color:var(--warn)}
+.kpi.ind.bad{border-left-color:var(--bad)} .kpi.ind.bad .sem{background:var(--bad)} .kpi.ind.bad .n{color:var(--bad)}
+.chip.chipbad.on{background:var(--bad);border-color:var(--bad);color:#fff}

@@ -13,6 +13,8 @@ Para los pilotos hace falta un proyecto de Supabase (gratis para empezar). Son 4
 2. Copia todo el contenido de [`supabase/migrations/20261217000000_esquema_inicial.sql`](supabase/migrations/20261217000000_esquema_inicial.sql)
    (en GitHub: botón **Raw** → seleccionar todo → copiar), pégalo y pulsa **Run**.
 3. Debe decir *Success. No rows returned*.
+4. Repite los pasos 1 a 3 con [`supabase/migrations/20261218000000_reparaciones_indicadores.sql`](supabase/migrations/20261218000000_reparaciones_indicadores.sql)
+   (condición de los equipos y reparaciones externas). Siempre en orden: primero el esquema inicial, luego este.
 
 ## 3. Ajustar el acceso
 1. **Authentication → Sign In / Providers → Email**: desactiva **Confirm email** y guarda.

@@ -81,7 +81,7 @@ const CFG = (() => {
 })();
 const CLOUD = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
 const sb = CLOUD ? supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "mantenqr.auth" } }) : null;
-const SRV_COLS = "id,numero,empresa_id,equipo_id,tecnico_id,tecnico_nombre,fecha,hora,tipo,items,checks,mediciones,observaciones,firmante,fotos,creado";
+const SRV_COLS = "id,numero,empresa_id,equipo_id,tecnico_id,tecnico_nombre,fecha,hora,tipo,resultado,items,checks,mediciones,observaciones,firmante,fotos,creado";
 
 /* ================= almacenamiento local (IndexedDB) ================= */
 const idb = (() => {
@@ -93,7 +93,7 @@ const idb = (() => {
 
 /* ================= estado ================= */
 const S = { mode: null, role: null, uid: null, email: "", nombre: "", empresaId: null, clienteId: null, stack: [], draft: null, filter: "", cli: "all", syncing: false, syncErr: "", loading: false, authTab: "login", pending: null, lastLoad: 0, srvFilter: "" };
-const emptyDB = () => ({ empresa: null, miembros: [], clientes: [], equipos: [], visitas: [], servicios: [], outbox: [] });
+const emptyDB = () => ({ empresa: null, miembros: [], clientes: [], equipos: [], visitas: [], servicios: [], reparaciones: [], outbox: [] });
 let DB = emptyDB();
 
 const eqById = (id) => DB.equipos.find((e) => e.id === id);
@@ -114,6 +114,21 @@ function estado(e) {
   if (d <= 14) return { k: "warn", t: d === 0 ? "Toca hoy" : `En ${d} días`, prox, d };
   return { k: "ok", t: "Al día", prox, d };
 }
+const COND = { operativo: { k: "ok", t: "Operativo" }, falla: { k: "bad", t: "Con falla" }, reparacion: { k: "warn", t: "En taller externo" } };
+const cond = (e) => COND[(e && e.condicion) || "operativo"] || COND.operativo;
+const repAbierta = (eqId) => (DB.reparaciones || []).find((r) => r.equipo_id === eqId && !r.retornado);
+const repOf = (eqId) => (DB.reparaciones || []).filter((r) => r.equipo_id === eqId).sort((a, b) => b.enviado.localeCompare(a.enviado));
+function repEstado(r) {
+  if (r.retornado) return { k: "ok", t: `Devuelto ${fshort(r.retornado)}` };
+  const d = Math.round((parseISO(r.retorno_estimado) - today()) / DAY);
+  if (d < 0) return { k: "bad", t: `Retraso de ${-d} d`, d };
+  return { k: "warn", t: d === 0 ? "Vuelve hoy" : `Vuelve en ${d} d`, d };
+}
+function recalcCond(eqId) {
+  const e = eqById(eqId); if (!e) return;
+  if (repAbierta(eqId)) e.condicion = "reparacion";
+  else if (e.condicion === "reparacion") e.condicion = "operativo";
+}
 const color = { ok: "var(--ok)", warn: "var(--warn)", bad: "var(--bad)", info: "var(--navy2)" };
 const bgcolor = { ok: "var(--okbg)", warn: "var(--warnbg)", bad: "var(--badbg)", info: "#E6EEF6" };
 
@@ -131,7 +146,7 @@ function errMsg(e) {
 }
 
 /* ================= datos de demostración ================= */
-const DEMO_KEY = "mantenqr-demo-v2";
+const DEMO_KEY = "mantenqr-demo-v3";
 function seedDemo() {
   const T = today();
   const empresa = { id: "demo", nombre: "ClimaServ Demo S.A.C.", ruc: "20000000000", telefono: "999 000 000", email: "contacto@climaserv-demo.pe", codigo_tecnicos: "DEMO01" };
@@ -146,7 +161,7 @@ function seedDemo() {
     { id: "c2", empresa_id: "demo", nombre: "Banco Demo – Agencia San Isidro", direccion: "Calle Muestra 456, San Isidro", contacto: "Sr. Jorge Paredes", telefono: "", email: "", ruc: "", codigo_portal: "BANCO002" },
     { id: "c3", empresa_id: "demo", nombre: "Centro Comercial Demo Surco", direccion: "Av. Prueba 789, Santiago de Surco", contacto: "Ing. Carla Medina", telefono: "", email: "", ruc: "", codigo_portal: "CCSURCO3" },
   ];
-  const E = (n, tipo, marca, modelo, cap, ref, cli, ubi, freq, hace) => ({ id: "d" + n, empresa_id: "demo", codigo: "EQ-" + pad(n), tipo, marca, modelo, capacidad: cap, refrigerante: ref, cliente_id: cli, ubicacion: ubi, frecuencia_meses: freq, ultimo_servicio: iso(addDays(T, -hace)), activo: true });
+  const E = (n, tipo, marca, modelo, cap, ref, cli, ubi, freq, hace) => ({ id: "d" + n, empresa_id: "demo", codigo: "EQ-" + pad(n), tipo, marca, modelo, capacidad: cap, refrigerante: ref, cliente_id: cli, ubicacion: ubi, frecuencia_meses: freq, ultimo_servicio: iso(addDays(T, -hace)), activo: true, condicion: "operativo" });
   const equipos = [
     E(1, "split", "Midea", "MSAFB-24", "24 000 BTU", "R-410A", "c1", "Piso 2 · Consultorio 204", 3, 80),
     E(2, "split", "LG", "S4-W18KL", "18 000 BTU", "R-32", "c1", "Piso 1 · Recepción", 3, 98),
@@ -167,8 +182,17 @@ function seedDemo() {
     t.med.forEach((m) => (med[m] = String(r(...vals[m]))));
     servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: e.id, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addMonths(parseISO(e.ultimo_servicio), -e.frecuencia_meses * k)), hora: "10:" + pad(10 + k * 7, 2), tipo: "Preventivo", items: t.items, checks: t.items.map(() => true), mediciones: med, observaciones: k === 0 && e.id === "d7" ? "Se recomienda cambiar capacitor del ventilador en la próxima visita." : "Equipo operando con normalidad.", firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] });
   });
+  const corr = (eq, hace, obs, tec) => { const e = equipos.find((x) => x.id === eq), t = tipoOf(e); servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: eq, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addDays(T, -hace)), hora: "16:20", tipo: "Correctivo", resultado: "falla", items: ["Diagnóstico de la falla"], checks: [true], mediciones: {}, observaciones: obs, firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] }); e.condicion = "falla"; };
+  servicios.forEach((x) => (x.resultado = "operativo"));
+  corr("d4", 5, "El motor del ventilador no arranca: bobinado quemado. Se envía a rebobinar en taller.", miembros[2]);
+  corr("d9", 2, "Fuga en la válvula de dos vías del agua helada. Queda fuera de servicio hasta cambiar la válvula.", miembros[3]);
+  const reparaciones = [
+    { id: "r1", empresa_id: "demo", equipo_id: "d4", proveedor: "Rebobinados Demo E.I.R.L.", motivo: "Rebobinado del motor del ventilador", enviado: iso(addDays(T, -4)), retorno_estimado: iso(addDays(T, -1)), retornado: null, costo: null, notas: "" },
+    { id: "r2", empresa_id: "demo", equipo_id: "d6", proveedor: "Taller Electromecánico Demo", motivo: "Cambio de rodamientos del motor", enviado: iso(addDays(T, -40)), retorno_estimado: iso(addDays(T, -33)), retornado: iso(addDays(T, -30)), costo: 380, notas: "Garantía de 3 meses" },
+  ];
+  equipos.find((e) => e.id === "d4").condicion = "reparacion";
   const visitas = [["d2", "08:30"], ["d10", "10:00"], ["d1", "11:30"], ["d7", "15:00"]].map(([eq, h], i) => ({ id: "v" + i, empresa_id: "demo", equipo_id: eq, tecnico_id: "T1", fecha: iso(T), hora: h, estado: "pendiente" }));
-  return { empresa, miembros, clientes, equipos, visitas, servicios, outbox: [], fecha: iso(T) };
+  return { empresa, miembros, clientes, equipos, visitas, servicios, reparaciones, outbox: [], fecha: iso(T) };
 }
 function loadDemo() {
   try { const d = JSON.parse(localStorage.getItem(DEMO_KEY)); if (d && d.fecha === iso(today())) return d; } catch (e) {}
@@ -192,7 +216,7 @@ async function save(table, row) {
   const exists = row.id && DB[table].some((x) => x.id === row.id);
   let saved;
   if (S.mode === "demo") {
-    saved = { ...row, id: row.id || "d" + uuid().slice(0, 8), empresa_id: "demo" };
+    saved = { ...(exists ? DB[table].find((x) => x.id === row.id) : {}), ...row, id: row.id || "d" + uuid().slice(0, 8), empresa_id: "demo" };
     if (table === "equipos" && !saved.codigo) saved.codigo = "EQ-" + pad(Math.max(0, ...DB.equipos.map((e) => +String(e.codigo).replace(/\D/g, "") || 0)) + 1);
     if (table === "clientes" && !saved.codigo_portal) saved.codigo_portal = uuid().replace(/-/g, "").slice(0, 8).toUpperCase();
   } else {
@@ -217,6 +241,7 @@ async function removeRow(table, id) {
 function afterServicioLocal(s) {
   const e = eqById(s.equipo_id);
   if (e && (!e.ultimo_servicio || e.ultimo_servicio < s.fecha)) e.ultimo_servicio = s.fecha;
+  if (e && e.condicion !== "reparacion") e.condicion = s.resultado || "operativo";
   DB.visitas.forEach((v) => { if (v.equipo_id === s.equipo_id && v.estado === "pendiente" && v.fecha <= s.fecha) v.estado = "hecho"; });
 }
 async function saveServicio(s) {
@@ -299,6 +324,7 @@ async function loadCloud() {
     sb.from("clientes").select("*").order("nombre"),
     sb.from("equipos").select("*").order("codigo"),
     sb.from("servicios").select(SRV_COLS).order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(3000),
+    sb.from("reparaciones").select("*").order("enviado", { ascending: false }).limit(2000),
   ];
   if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
   const r = await Promise.all(q);
@@ -308,7 +334,8 @@ async function loadCloud() {
   DB.clientes = r[1].data; DB.equipos = r[2].data;
   const firmas = new Map(DB.servicios.filter((s) => s.firma !== undefined).map((s) => [s.id, s.firma]));
   DB.servicios = r[3].data.map((s) => (firmas.has(s.id) ? { ...s, firma: firmas.get(s.id) } : s));
-  DB.miembros = r[4] ? r[4].data : []; DB.visitas = r[5] ? r[5].data : [];
+  DB.reparaciones = r[4].data;
+  DB.miembros = r[5] ? r[5].data : []; DB.visitas = r[6] ? r[6].data : [];
   S.lastLoad = Date.now();
   await persist();
   return true;
@@ -462,7 +489,7 @@ function eqItem(e, onclick) {
   return `<button class="item" onclick="${onclick || `go('equipo','${e.id}')`}">
   <div class="ico">${ic(t.icon)}</div>
   <div class="grow"><div class="t1">${esc(t.n)} ${esc(e.capacidad || "")} · ${esc(e.codigo)}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${esc(e.ubicacion || "Sin ubicación")}</div></div>
-  <span class="pill ${st.k}">${st.t}</span></button>`;
+  ${e.condicion && e.condicion !== "operativo" ? `<span class="pill ${cond(e).k}">${cond(e).t}</span>` : `<span class="pill ${st.k}">${st.t}</span>`}</button>`;
 }
 function srvItem(s) {
   const e = eqById(s.equipo_id) || { codigo: "?", tipo: "split" };
@@ -647,13 +674,82 @@ SCR.equipo = (id) => {
    <div class="grow"><div class="t1" style="font-size:17px">${esc(t.n)} ${esc(e.capacidad || "")}</div><div class="t2">${esc([e.marca, e.modelo].filter(Boolean).join(" ") || "Marca no registrada")}</div></div></div>
    <div class="row mt" style="justify-content:space-between;padding:10px 12px;border-radius:12px;background:${bgcolor[st.k]}">
     <div style="font-size:13px"><b style="color:${color[st.k]}">${st.t}</b><div style="color:var(--muted);font-size:12px">${e.ultimo_servicio ? `Próximo preventivo: ${fdate(st.prox)} · ` : ""}cada ${e.frecuencia_meses} ${e.frecuencia_meses === 1 ? "mes" : "meses"}${vis ? ` · Visita: ${fshort(vis.fecha)} ${esc(vis.hora || "")}` : ""}</div></div>${ic("bell", 20)}</div>
+   ${condCard(e)}
    <dl class="kv mt"><dt>Cliente</dt><dd>${esc(c.nombre)}</dd><dt>Ubicación</dt><dd>${esc(e.ubicacion || "—")}</dd><dt>Refrigerante</dt><dd>${esc(e.refrigerante || "—")}</dd><dt>Último servicio</dt><dd>${e.ultimo_servicio ? fdate(e.ultimo_servicio) : "—"}</dd>${e.notas ? `<dt>Notas</dt><dd>${esc(e.notas)}</dd>` : ""}</dl></div>
   ${S.role !== "cliente" ? `<div class="mt"><button class="btn pri" onclick="startSrv('${id}')">${ic("check")} Registrar servicio</button></div>` : ""}
   ${isAdmin() ? `<div class="mt"><button class="btn sec2" onclick="visitaForm('${id}')">${ic("cal")} Programar visita</button></div>` : ""}
+  ${repOf(id).length ? `<div class="sec">Reparaciones externas</div>${listOr(repOf(id).map(repItem), "")}` : ""}
   <div class="sec">Historial · ${h.length} servicio${h.length === 1 ? "" : "s"}</div>
   ${listOr(h.map(srvItem), "Sin servicios registrados")}
   ${h.length > 1 && t.med[0] ? `<div class="sec">Tendencia · ${esc(MED[t.med[0]].l)}</div>${trend(h, t.med[0])}` : ""}` };
 };
+function condCard(e) {
+  const cd = cond(e), r = repAbierta(e.id), adm = isAdmin();
+  if (r) { const re = repEstado(r);
+    return `<div class="card pad mt" style="border:1.5px solid ${color[re.k]};box-shadow:none">
+     <div class="row" style="justify-content:space-between"><b style="color:${color.warn}">En taller externo</b><span class="pill ${re.k}">${re.t}</span></div>
+     <div class="t2" style="margin-top:4px">${esc(r.proveedor)}${r.motivo ? " · " + esc(r.motivo) : ""}<br>Enviado ${fdate(r.enviado)} · retorno estimado ${fdate(r.retorno_estimado)}</div>
+     ${adm ? `<div class="btns mt"><button class="btn sec2" onclick="repForm('${e.id}','${r.id}')">${ic("edit")} Editar</button><button class="btn pri" onclick="retornoForm('${r.id}')">${ic("check")} Ya volvió</button></div>` : ""}</div>`; }
+  if (e.condicion === "falla") return `<div class="card pad mt" style="border:1.5px solid var(--bad);box-shadow:none">
+     <div class="row" style="justify-content:space-between"><b style="color:var(--bad)">Equipo con falla</b><span class="pill bad">${cd.t}</span></div>
+     <div class="t2" style="margin-top:4px">Lo reportó el último servicio. Repáralo en sitio (registra un servicio correctivo) o envíalo a un taller.</div>
+     ${adm ? `<div class="btns mt"><button class="btn sec2" onclick="repForm('${e.id}')">${ic("upload")} Enviar a taller</button><button class="btn sec2" onclick="busy(this,()=>marcarOperativo('${e.id}'))">${ic("check")} Ya funciona</button></div>` : ""}</div>`;
+  return adm ? `<button class="btn ghost mt" onclick="repForm('${e.id}')">${ic("upload")} Enviar a reparación externa</button>` : "";
+}
+function repItem(r) {
+  const re = repEstado(r);
+  return `<button class="item" onclick="${isAdmin() ? `repForm('${r.equipo_id}','${r.id}')` : ""}"><div class="ico" style="background:${bgcolor[re.k]};color:${color[re.k]}">${ic("upload")}</div>
+   <div class="grow"><div class="t1">${esc(r.proveedor)}</div><div class="t2">${esc(r.motivo || "Reparación")} · ${fshort(r.enviado)}${r.retornado ? " → " + fshort(r.retornado) : ""}${r.costo != null ? " · S/ " + Number(r.costo).toFixed(2) : ""}</div></div>
+   <span class="pill ${re.k}">${re.t}</span></button>`;
+}
+function repForm(eqId, rid) {
+  const e = eqById(eqId), r = rid ? DB.reparaciones.find((x) => x.id === rid) : null, hoy = iso(today());
+  const provs = [...new Set(DB.reparaciones.map((x) => x.proveedor))].sort();
+  openSheet(`<h3 style="margin:0 0 4px">${r ? "Reparación externa" : "Enviar a reparación externa"}</h3><div class="t2" style="margin-bottom:12px">${esc(e.codigo)} · ${esc(tipoOf(e).n)} ${esc(e.capacidad || "")}</div>
+   <div class="field"><label>Taller o proveedor</label><input class="input" id="r_prov" list="r_provs" value="${esc(r ? r.proveedor : "")}" placeholder="Ej.: Rebobinados Lima"><datalist id="r_provs">${provs.map((x) => `<option value="${esc(x)}">`).join("")}</datalist></div>
+   <div class="field"><label>Motivo</label><input class="input" id="r_mot" value="${esc(r ? r.motivo || "" : "")}" placeholder="Ej.: Rebobinado de compresor"></div>
+   <div class="btns"><div class="field" style="flex:1"><label>Enviado</label><input class="input" type="date" id="r_env" value="${r ? r.enviado : hoy}" max="${hoy}"></div>
+    <div class="field" style="flex:1"><label>Retorno estimado</label><input class="input" type="date" id="r_est" value="${r ? r.retorno_estimado : iso(addDays(today(), 7))}"></div></div>
+   ${r && r.retornado ? `<div class="btns"><div class="field" style="flex:1"><label>Devuelto</label><input class="input" type="date" id="r_ret" value="${r.retornado}" max="${hoy}"></div><div class="field" style="flex:1"><label>Costo (S/)</label><input class="input" id="r_cos" inputmode="decimal" value="${r.costo ?? ""}"></div></div>` : ""}
+   <div class="field"><label>Notas</label><input class="input" id="r_not" value="${esc(r ? r.notas || "" : "")}" placeholder="Garantía, n.º de orden…"></div>
+   <button class="btn pri" onclick="busy(this,()=>saveRep('${eqId}',${r ? `'${r.id}'` : "null"}))">${ic("check")} Guardar</button>
+   ${r ? `<button class="btn danger mt" onclick="busy(this,()=>delRep('${r.id}'))">${ic("trash")} Eliminar registro</button>` : ""}`);
+}
+async function saveRep(eqId, rid) {
+  const g = (k) => ($("#r_" + k) ? $("#r_" + k).value.trim() : undefined);
+  const row = { equipo_id: eqId, proveedor: g("prov"), motivo: g("mot") || null, enviado: g("env"), retorno_estimado: g("est"), notas: g("not") || null };
+  if (!row.proveedor) return toast("Escribe el taller o proveedor");
+  if (!row.enviado || !row.retorno_estimado) return toast("Completa las fechas");
+  if (row.retorno_estimado < row.enviado) return toast("El retorno estimado no puede ser antes del envío");
+  if (g("ret") !== undefined) { row.retornado = g("ret") || null; const c = (g("cos") || "").replace(",", "."); row.costo = c === "" ? null : +c; if (c !== "" && !(row.costo >= 0)) return toast("Costo no válido"); }
+  if (rid) row.id = rid; else row.retornado = null;
+  await save("reparaciones", row); recalcCond(eqId); await persist();
+  closeSheet(); rerender(); toast(rid ? "Cambios guardados" : "Registrado: el equipo figura en taller externo");
+}
+function retornoForm(rid) {
+  const r = DB.reparaciones.find((x) => x.id === rid), hoy = iso(today());
+  openSheet(`<h3 style="margin:0 0 4px">Registrar retorno</h3><div class="t2" style="margin-bottom:12px">${esc(r.proveedor)} · enviado ${fdate(r.enviado)}</div>
+   <div class="btns"><div class="field" style="flex:1"><label>Fecha de retorno</label><input class="input" type="date" id="t_ret" value="${hoy}" min="${r.enviado}" max="${hoy}"></div>
+    <div class="field" style="flex:1"><label>Costo (S/)</label><input class="input" id="t_cos" inputmode="decimal" placeholder="Opcional"></div></div>
+   <div class="field"><label>Notas</label><input class="input" id="t_not" value="${esc(r.notas || "")}" placeholder="Garantía, trabajo realizado…"></div>
+   <button class="btn pri" onclick="busy(this,()=>saveRetorno('${rid}'))">${ic("check")} El equipo volvió operativo</button>`);
+}
+async function saveRetorno(rid) {
+  const r = DB.reparaciones.find((x) => x.id === rid), c = $("#t_cos").value.trim().replace(",", "."), ret = $("#t_ret").value;
+  if (!ret || ret < r.enviado) return toast("Fecha de retorno no válida");
+  if (c !== "" && !(+c >= 0)) return toast("Costo no válido");
+  await save("reparaciones", { id: rid, retornado: ret, costo: c === "" ? null : +c, notas: $("#t_not").value.trim() || null });
+  const e = eqById(r.equipo_id); recalcCond(r.equipo_id); if (e) e.condicion = "operativo"; await persist();
+  closeSheet(); rerender(); toast("Retorno registrado: equipo operativo");
+}
+async function delRep(rid) {
+  const r = DB.reparaciones.find((x) => x.id === rid);
+  if (!(await confirmar("¿Eliminar este registro de reparación?", "Eliminar", true))) return;
+  await removeRow("reparaciones", rid); recalcCond(r.equipo_id); await persist(); closeSheet(); rerender(); toast("Registro eliminado");
+}
+async function marcarOperativo(id) {
+  await save("equipos", { id, condicion: "operativo" }); rerender(); toast("Equipo marcado como operativo");
+}
 function trend(h, m) {
   const pts = h.slice().reverse().filter((s) => s.mediciones && s.mediciones[m]); if (pts.length < 2) return "";
   const vs = pts.map((s) => +s.mediciones[m]), mn = Math.min(...vs), mx = Math.max(...vs), rng = mx - mn || 1;
@@ -701,7 +797,7 @@ async function delEq(id) {
 /* ----- registro de servicio ----- */
 function startSrv(id) {
   const e = eqById(id), t = tipoOf(e);
-  S.draft = { id: uuid(), equipo_id: id, step: 0, tipo: "Preventivo", items: t.items.slice(), checks: t.items.map(() => false), med: {}, fotos: [], obs: "", firma: null, firmante: cliById(e.cliente_id).contacto || "" };
+  S.draft = { id: uuid(), equipo_id: id, step: 0, tipo: "Preventivo", resultado: "operativo", items: t.items.slice(), checks: t.items.map(() => false), med: {}, fotos: [], obs: "", firma: null, firmante: cliById(e.cliente_id).contacto || "" };
   go("servicio", id);
 }
 const STEPS = ["Checklist", "Mediciones", "Fotos", "Firma"];
@@ -729,7 +825,8 @@ SCR.servicio = (id) => {
     ${S.mode === "demo" ? `<button class="btn sec2 mt" onclick="sampleFoto()">${ic("plus")} Usar foto de ejemplo</button>` : ""}
     <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">Las fotos se reducen para gastar pocos datos. Sin señal se guardan en el teléfono y se envían después.</p>`;
   } else {
-    body = `<div class="field"><label>Observaciones y recomendaciones</label><textarea class="input" placeholder="Ej.: se recomienda cambiar capacitor…" oninput="S.draft.obs=this.value">${esc(d.obs)}</textarea></div>
+    body = `<div class="field"><label>¿Cómo queda el equipo?</label><div class="tipo-chips" style="margin:0">${[["operativo", "Operativo"], ["falla", "Con falla"]].map(([k, l]) => `<button class="chip ${d.resultado === k ? "on" : ""}${k === "falla" ? " chipbad" : ""}" onclick="S.draft.resultado='${k}';rerender()">${l}</button>`).join("")}</div></div>
+    <div class="field"><label>Observaciones y recomendaciones</label><textarea class="input" placeholder="Ej.: se recomienda cambiar capacitor…" oninput="S.draft.obs=this.value">${esc(d.obs)}</textarea></div>
     <div class="field"><label>Nombre de quien recibe</label><input class="input" value="${esc(d.firmante)}" oninput="S.draft.firmante=this.value"></div>
     <div class="field"><label style="display:flex;justify-content:space-between">Firma del cliente <a style="color:var(--teal);font-weight:600;cursor:pointer" onclick="clearFirma()">Borrar</a></label>
     <canvas class="firma" id="firma"></canvas></div>`;
@@ -800,9 +897,10 @@ function initFirma() {
 function clearFirma() { S.draft.firma = null; rerender(); }
 async function finishSrv() {
   const d = S.draft;
+  if (d.resultado === "falla" && !d.obs.trim()) { toast("Describe la falla en las observaciones"); return; }
   if (!d.firma && !(await confirmar("El cliente no ha firmado. ¿Guardar el informe sin firma?", "Guardar sin firma"))) return;
   const now = new Date();
-  const s = { id: d.id, empresa_id: S.empresaId, equipo_id: d.equipo_id, tecnico_id: S.uid, tecnico_nombre: S.nombre, fecha: iso(today()), hora: now.toTimeString().slice(0, 5), tipo: d.tipo,
+  const s = { id: d.id, empresa_id: S.empresaId, equipo_id: d.equipo_id, tecnico_id: S.uid, tecnico_nombre: S.nombre, fecha: iso(today()), hora: now.toTimeString().slice(0, 5), tipo: d.tipo, resultado: d.resultado || "operativo",
     items: d.items, checks: d.checks, mediciones: Object.fromEntries(Object.entries(d.med).filter(([, v]) => v !== "")), observaciones: d.obs.trim() || "Sin observaciones.", firmante: d.firmante.trim(), firma: d.firma, fotos: d.fotos };
   await saveServicio(s);
   S.draft = null;
@@ -826,6 +924,7 @@ function reportHTML(s) {
    ${meds.length ? `<h4>Mediciones</h4><table><tr><th>Parámetro</th><th>Actual</th><th>Anterior</th></tr>${meds.map((k) => `<tr><td>${MED[k].l}</td><td><b>${esc(s.mediciones[k])} ${MED[k].u}</b></td><td>${prev && prev.mediciones && prev.mediciones[k] ? esc(prev.mediciones[k]) + " " + MED[k].u : "—"}</td></tr>`).join("")}</table>` : ""}
    ${s.fotos && s.fotos.length ? `<h4>Registro fotográfico</h4><div class="ph">${s.fotos.map((f) => `<figure style="margin:0"><img ${f.src ? `src="${f.src}"` : `data-path="${esc(f.path)}" src="${urlCache.get(f.path) || "data:image/gif;base64,R0lGODlhAQABAAAAACw="}"`} alt=""><figcaption>${esc(f.lbl)}</figcaption></figure>`).join("")}</div>` : ""}
    <h4>Observaciones</h4><div>${esc(s.observaciones || "—")}</div>
+   <div style="margin-top:8px">Estado del equipo al terminar: ${s.resultado === "falla" ? '<b class="badc">Con falla</b>' : '<b class="okc">Operativo</b>'}</div>
    <div class="sign"><div>${esc(s.tecnico_nombre || "")}<br>Técnico responsable</div><div>${s.firma ? `<img src="${s.firma}" alt="">` : s.firma === undefined ? `<i style="color:#9aa">…</i><br>` : `<i style="color:#9aa">Sin firma</i><br>`}${esc(s.firmante || "")}<br>Recibido por el cliente</div></div>
    <div class="foot"><div>Próximo mantenimiento preventivo: <b>${fdate(addMonths(parseISO(s.fecha), e.frecuencia_meses || 3))}</b><br>Escanee el QR para ver el historial completo del equipo.<br>Generado con MantenQR</div>${qrSvg(qrText(e))}</div></div>`;
 }
@@ -903,6 +1002,9 @@ SCR.panel = () => {
    <div class="card kpi" onclick="tab('agenda')" style="cursor:pointer"><div class="n" style="color:var(--bad)">${venc}</div><div class="l">Preventivos vencidos</div></div>
    <div class="card kpi" onclick="tab('agenda')" style="cursor:pointer"><div class="n" style="color:var(--warn)">${prox}</div><div class="l">Vencen en 14 días</div></div>
    <div class="card kpi"><div class="n">${eqs.length}</div><div class="l">Equipos en ${DB.clientes.length} cliente${DB.clientes.length === 1 ? "" : "s"}</div></div></div>
+  <div class="sec row" style="justify-content:space-between">Indicadores <small style="font-weight:500;text-transform:none;letter-spacing:0">Toca uno para ver cómo se calcula</small></div>
+  <div class="kpis">${indicadores().map((x) => `<button class="card kpi ind ${x.k}" onclick="indSheet('${x.id}')"><div class="row" style="justify-content:space-between"><span class="l">${x.n}</span><i class="sem"></i></div><div class="n">${x.v}</div><div class="l">${x.sub}</div></button>`).join("")}</div>
+  ${repAbiertasHTML()}
   <div class="sec">Informes por semana</div>
   <div class="card pad"><div class="bars">${weeks.map((w) => `<div><span style="font-weight:650;color:var(--ink)">${w.n}</span><b style="height:${w.n / mx * 62 + 3}px"></b>${w.l}</div>`).join("")}</div></div>
   <div class="sec">Requieren atención</div>
@@ -911,6 +1013,42 @@ SCR.panel = () => {
   ${listOr(tecs.map((t) => { const v = DB.visitas.filter((x) => x.tecnico_id === t.user_id && x.fecha === hoy && x.estado !== "cancelada"), h = v.filter((x) => x.estado === "hecho").length;
     return `<div class="item"><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px">${esc(iniciales(t.nombre))}</div><div class="grow"><div class="t1">${esc(t.nombre)}</div><div class="t2">${v.length ? `${h}/${v.length} visitas de hoy` : "Sin visitas hoy"}</div></div>${v.length ? `<span class="pill ${h === v.length ? "ok" : "warn"}">${h === v.length ? "Completo" : "En curso"}</span>` : ""}</div>`; }), "Sin técnicos")}` };
 };
+/* Indicadores con semáforo (metas de referencia del diagnóstico de mantenimiento) */
+const IND = {
+  disp: { n: "Disponibilidad", f: "Equipos operativos ÷ equipos activos", meta: "Verde ≥ 90 % · ámbar 80–89 % · rojo < 80 %", por: "Un equipo deja de estar disponible cuando un técnico lo reporta con falla o cuando está en un taller externo." },
+  prev: { n: "Preventivo al día", f: "Equipos con su preventivo vigente ÷ equipos activos", meta: "Verde ≥ 90 % · ámbar 70–89 % · rojo < 70 %", por: "Se vence cuando pasa la frecuencia del equipo (p. ej. cada 3 meses) sin un servicio registrado. Los equipos sin historial cuentan como no vigentes." },
+  corr: { n: "Índice de correctivo", f: "Servicios correctivos ÷ total de servicios (últimos 90 días)", meta: "Verde ≤ 5 % · ámbar 6–10 % · rojo > 10 %", por: "Si sube, el preventivo no está evitando las fallas: revisa frecuencias y checklists." },
+  rep: { n: "Taller externo", f: "Reparaciones abiertas cuyo retorno estimado ya pasó", meta: "Verde: ninguna con retraso · rojo: una o más", por: "Cada envío a taller lleva una fecha estimada de retorno. Aquí ves cuáles se pasaron para reclamar al proveedor." },
+};
+function indicadores() {
+  const T = today(), eqs = DB.equipos.filter((e) => e.activo !== false), n = eqs.length || 1;
+  const op = eqs.filter((e) => (e.condicion || "operativo") === "operativo").length, disp = Math.round(100 * op / n);
+  const vig = eqs.filter((e) => ["ok", "warn"].includes(estado(e).k)).length, prev = Math.round(100 * vig / n);
+  const desde = iso(addDays(T, -90)), srv = allSrv().filter((x) => x.fecha >= desde), nc = srv.filter((x) => x.tipo === "Correctivo").length, corr = srv.length ? Math.round(100 * nc / srv.length) : 0;
+  const ab = (DB.reparaciones || []).filter((r) => !r.retornado && eqById(r.equipo_id)), tarde = ab.filter((r) => repEstado(r).k === "bad").length;
+  const cerr = (DB.reparaciones || []).filter((r) => r.retornado), prom = cerr.length ? Math.round(cerr.reduce((a, r) => a + (parseISO(r.retornado) - parseISO(r.enviado)) / DAY, 0) / cerr.length) : null;
+  const sem = (v, g, a, inv) => (inv ? (v <= g ? "ok" : v <= a ? "warn" : "bad") : v >= g ? "ok" : v >= a ? "warn" : "bad");
+  return [
+    { id: "disp", n: IND.disp.n, v: disp + "%", k: sem(disp, 90, 80), sub: `${op} de ${eqs.length} operativos` },
+    { id: "prev", n: IND.prev.n, v: prev + "%", k: sem(prev, 90, 70), sub: `${vig} de ${eqs.length} vigentes` },
+    { id: "corr", n: IND.corr.n, v: srv.length ? corr + "%" : "—", k: srv.length ? sem(corr, 5, 10, true) : "info", sub: `${nc} de ${srv.length} servicios (90 d)` },
+    { id: "rep", n: IND.rep.n, v: String(tarde), k: tarde ? "bad" : "ok", sub: `con retraso · ${ab.length} en taller${prom != null ? ` · prom. ${prom} d` : ""}` },
+  ];
+}
+function indSheet(id) {
+  const d = IND[id], x = indicadores().find((i) => i.id === id);
+  openSheet(`<h3 style="margin:0 0 4px">${d.n}: <span style="color:${color[x.k]}">${x.v}</span></h3><div class="t2" style="margin-bottom:12px">${esc(x.sub)}</div>
+   <dl class="kv"><dt>Cálculo</dt><dd>${d.f}</dd><dt>Metas</dt><dd>${d.meta}</dd></dl><p style="font-size:13.5px;color:var(--muted)">${d.por}</p>
+   <button class="btn sec2" onclick="closeSheet()">Entendido</button>`);
+}
+function repAbiertasHTML() {
+  const ab = (DB.reparaciones || []).filter((r) => !r.retornado && eqById(r.equipo_id)).sort((a, b) => a.retorno_estimado.localeCompare(b.retorno_estimado));
+  const fal = DB.equipos.filter((e) => e.activo !== false && e.condicion === "falla");
+  if (!ab.length && !fal.length) return "";
+  return `<div class="sec">Equipos fuera de servicio</div>${listOr(ab.map((r) => { const e = eqById(r.equipo_id), re = repEstado(r);
+    return `<button class="item" onclick="go('equipo','${e.id}')"><div class="dot" style="background:${color[re.k]}"></div><div class="grow"><div class="t1">${esc(e.codigo)} · ${esc(r.proveedor)}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · retorno ${fshort(r.retorno_estimado)}</div></div><span class="pill ${re.k}">${re.t}</span></button>`; })
+    .concat(fal.map((e) => eqItem(e))), "")}`;
+}
 SCR.agenda = () => {
   const T = today(), hoy = iso(T), lim = addDays(T, 30);
   const prog = DB.visitas.filter((v) => v.estado === "pendiente" && eqById(v.equipo_id)).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.hora).localeCompare(String(b.hora)));
@@ -1183,7 +1321,7 @@ async function importar() {
 async function exportar() {
   const X = await loadXLSX();
   const rows = allSrv().sort(sortSrv).map((s) => { const e = eqById(s.equipo_id) || {}; return {
-    "N.º": infNum(s), Fecha: s.fecha, Hora: s.hora, Tipo: s.tipo, Cliente: cliById(e.cliente_id).nombre, Equipo: e.codigo, "Tipo de equipo": tipoOf(e).n, Capacidad: e.capacidad, Ubicación: e.ubicacion, Técnico: s.tecnico_nombre,
+    "N.º": infNum(s), Fecha: s.fecha, Hora: s.hora, Tipo: s.tipo, Cliente: cliById(e.cliente_id).nombre, Equipo: e.codigo, "Tipo de equipo": tipoOf(e).n, Capacidad: e.capacidad, Ubicación: e.ubicacion, Técnico: s.tecnico_nombre, "Equipo quedó": s.resultado === "falla" ? "Con falla" : "Operativo",
     "Tareas hechas": `${(s.checks || []).filter(Boolean).length}/${(s.items || []).length}`, Mediciones: Object.entries(s.mediciones || {}).map(([k, v]) => `${MED[k] ? MED[k].l : k}: ${v}`).join("; "), Observaciones: s.observaciones, "Recibido por": s.firmante }; });
   const ws = X.utils.json_to_sheet(rows); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Informes");
   X.writeFile(wb, `MantenQR-informes-${iso(today())}.xlsx`);

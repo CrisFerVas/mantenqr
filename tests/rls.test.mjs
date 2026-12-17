@@ -83,6 +83,24 @@ assert.ok(bad.error, 'no puede usar clientes ajenos');
 assert.ok((await otro.c.from('servicios').insert({ ...s, id: crypto.randomUUID(), empresa_id: emp2 })).error, 'no registra en equipos ajenos');
 paso('otra empresa no ve nada ajeno (tablas y fotos) ni puede usar clientes o equipos ajenos');
 
+const hoyS = new Date().toISOString().slice(0, 10), en7 = new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10);
+const cond = async () => ok(await admin.c.from('equipos').select('condicion').eq('id', eq1.id).single(), 'condición').condicion;
+ok(await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq1.id, tipo: 'Correctivo', resultado: 'falla', observaciones: 'Compresor no arranca' }), 'servicio con falla');
+assert.equal(await cond(), 'falla');
+assert.ok((await tec.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq1.id, proveedor: 'Taller', retorno_estimado: en7 })).error, 'técnico no envía a taller');
+const rep = ok(await admin.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq1.id, proveedor: 'Rebobinados SAC', retorno_estimado: en7 }).select().single(), 'reparación');
+assert.equal(await cond(), 'reparacion');
+assert.equal((await admin.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq1.id, proveedor: 'Otro', retorno_estimado: en7 })).error?.code, '23505', 'una sola reparación abierta');
+assert.ok((await admin.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq2.id, proveedor: 'X', enviado: en7, retorno_estimado: hoyS })).error, 'retorno antes del envío');
+ok(await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq1.id, resultado: 'operativo' }), 'servicio en taller');
+assert.equal(await cond(), 'reparacion', 'un servicio no saca al equipo del taller');
+assert.equal(ok(await cu.c.from('reparaciones').select(), 'rep cliente').length, 1);
+assert.equal(ok(await otro.c.from('reparaciones').select(), 'rep otro').length, 0);
+assert.ok((await otro.c.from('reparaciones').insert({ empresa_id: emp2, equipo_id: eq1.id, proveedor: 'X', retorno_estimado: en7 })).error, 'no envía equipos ajenos');
+ok(await admin.c.from('reparaciones').update({ retornado: hoyS, costo: 350 }).eq('id', rep.id), 'retorno');
+assert.equal(await cond(), 'operativo');
+paso('condición del equipo: falla → taller externo → operativo; solo el admin envía a taller; el cliente ve sus reparaciones');
+
 const anon = nuevo();
 assert.equal((await anon.from('equipos').select()).data?.length ?? 0, 0);
 paso('sin sesión no se ve nada');

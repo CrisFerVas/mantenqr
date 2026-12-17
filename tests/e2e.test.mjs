@@ -140,6 +140,10 @@ try {
   await T.p.getByRole('button', { name: /Registrar servicio/ }).click();
   await T.p.getByText('Marcar todo').click();
   for (let i = 0; i < 3; i++) await T.p.getByRole('button', { name: 'Siguiente' }).click();
+  await T.p.getByRole('button', { name: 'Con falla' }).click();
+  await T.p.getByRole('button', { name: /Guardar informe/ }).click();
+  await T.p.waitForSelector('text=Describe la falla');
+  await T.p.fill('textarea', 'Fuga en la válvula de servicio; queda fuera de servicio.');
   await T.p.getByRole('button', { name: /Guardar informe/ }).click();
   await T.p.locator('#sheet').getByRole('button', { name: 'Guardar sin firma' }).click();
   await T.p.waitForSelector('text=Se enviará cuando haya señal');
@@ -180,6 +184,36 @@ try {
   assert.equal(await A.p.evaluate(() => DB.visitas[0].estado), 'hecho');
   await shot(A.p, '16-panel.png');
   paso('el administrador ve los 2 informes en su panel y la visita marcada como hecha');
+
+  // ---------- condición del equipo y reparación externa ----------
+  const ind = async () => A.p.evaluate(() => Object.fromEntries(indicadores().map((x) => [x.id, x.v + '|' + x.k])));
+  assert.equal((await ind()).disp, '75%|bad'); // 3 de 4 operativos (BP-01 quedó con falla)
+  await A.p.waitForSelector('.kpi.ind.bad');
+  await A.p.waitForSelector('text=Equipos fuera de servicio');
+  await shot(A.p, '17-indicadores.png');
+  await A.p.locator('.kpi.ind').first().click();
+  await A.p.waitForSelector('#sheet >> text=Equipos operativos ÷ equipos activos');
+  await A.p.locator('#sheet').getByRole('button', { name: 'Entendido' }).click();
+  await A.p.getByText('BP-01', { exact: false }).first().click();
+  await A.p.waitForSelector('text=Equipo con falla');
+  await A.p.getByRole('button', { name: /Enviar a taller/ }).click();
+  await A.p.fill('#r_prov', 'Taller Prueba SAC');
+  await A.p.fill('#r_mot', 'Cambio de válvula');
+  await A.p.locator('#sheet').getByRole('button', { name: /Guardar/ }).click();
+  await A.p.waitForSelector('text=En taller externo');
+  await A.p.waitForFunction(() => DB.equipos.find((e) => e.codigo === 'BP-01').condicion === 'reparacion');
+  await A.p.evaluate(() => refresh(true));
+  assert.equal(await A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'BP-01').condicion), 'reparacion'); // lo confirma el servidor
+  await shot(A.p, '18-en-taller.png');
+  await A.p.getByRole('button', { name: /Ya volvió/ }).click();
+  await A.p.fill('#t_cos', '250');
+  await A.p.locator('#sheet').getByRole('button', { name: /volvió operativo/ }).click();
+  await A.p.waitForSelector('text=Reparaciones externas');
+  await A.p.evaluate(() => refresh(true));
+  assert.equal(await A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'BP-01').condicion), 'operativo');
+  assert.equal((await ind()).disp, '100%|ok');
+  assert.match((await ind()).rep, /^0\|ok/);
+  paso('indicadores con semáforo; el equipo con falla se envía a taller y vuelve operativo (disponibilidad 75 % → 100 %)');
 
   // enlace directo de un equipo (lo que abre el QR con la cámara normal)
   await A.p.goto(BASE + '#/e/' + eqId);
