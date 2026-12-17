@@ -17,6 +17,8 @@ Para los pilotos hace falta un proyecto de Supabase (gratis para empezar). Son 4
    (condición de los equipos y reparaciones externas).
 5. Repite con [`supabase/migrations/20261219000000_inspeccion_codificacion.sql`](supabase/migrations/20261219000000_inspeccion_codificacion.sql)
    (inspección al recibir del taller y codificación por familias).
+6. Repite con [`supabase/migrations/20261220000000_auditoria.sql`](supabase/migrations/20261220000000_auditoria.sql)
+   (correcciones de la auditoría: seguridad, reglas de los procesos y rendimiento).
    Siempre en orden de fecha (el número al inicio del nombre) y cada archivo una sola vez.
 
 ## 3. Ajustar el acceso

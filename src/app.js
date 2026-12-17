@@ -72,6 +72,8 @@ const TIPOS = {
 };
 const tipoOf = (e) => TIPOS[e && e.tipo] || TIPOS.split;
 const TIPOS_SERVICIO = ["Preventivo", "Correctivo", "Instalación", "Inspección"];
+// Solo estos tipos reinician el plazo del preventivo (igual que en el servidor: tg_servicio_despues)
+const REINICIA_PREVENTIVO = ["Preventivo", "Instalación"];
 
 /* ================= configuración del servidor ================= */
 const CFG = (() => {
@@ -133,9 +135,11 @@ function recalcCond(eqId) {
 /* Codificación por familias: prefijo por tipo de equipo (sin prefijo = EQ) */
 const PREF_SUG = { split: "SPL", vrf: "VRF", cassette: "CAS", chiller: "CHL", fancoil: "FCU", extractor: "EXT" };
 const AUTO_RE = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)?-\d{4,}$/;
+const PREF_RE = /^[A-Z][A-Z0-9]{0,7}(-[A-Z0-9]{1,8})?$/; // igual que guardar_prefijos()
+const FIRMA_RE = /^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/; // igual que servicios_firma_valida
 const prefijo = (tipo) => (((DB.empresa || {}).prefijos || {})[tipo] || "EQ").toUpperCase();
-function nextCodigo(tipo, usados) {
-  const p = prefijo(tipo), re = new RegExp("^" + p.replace(/-/g, "\\-") + "-(\\d{4,})$");
+function nextCodigo(tipo, usados, pref) {
+  const p = pref || prefijo(tipo), re = new RegExp("^" + p.replace(/-/g, "\\-") + "-(\\d{4,})$");
   const codes = usados || DB.equipos.map((e) => String(e.codigo));
   return p + "-" + pad(Math.max(0, ...codes.map((c) => +((c.match(re) || [])[1] || 0))) + 1);
 }
@@ -145,6 +149,10 @@ const bgcolor = { ok: "var(--okbg)", warn: "var(--warnbg)", bad: "var(--badbg)",
 function errMsg(e) {
   const m = (e && (e.message || e.error_description || e.msg)) || String(e);
   if (e && e.code === "23505") return "Ya existe un registro con ese código";
+  if (e && e.code === "23514") {
+    const k = (m.match(/constraint "([^"]+)"/) || [])[1] || "";
+    return { servicios_firma_valida: "La firma está dañada: vuelve a registrar el servicio", servicios_tipo_valido: "Tipo de servicio no válido", reparaciones_check: "Las fechas no son coherentes" }[k] || "Algún dato no es válido";
+  }
   if (e && e.code === "23503") return "No se puede eliminar: tiene datos relacionados (p. ej. equipos de este cliente)";
   if (/failed to fetch|network|load failed/i.test(m)) return "Sin conexión con el servidor";
   if (/invalid login credentials/i.test(m)) return "Correo o contraseña incorrectos";
@@ -192,7 +200,7 @@ function seedDemo() {
     t.med.forEach((m) => (med[m] = String(r(...vals[m]))));
     servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: e.id, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addMonths(parseISO(e.ultimo_servicio), -e.frecuencia_meses * k)), hora: "10:" + pad(10 + k * 7, 2), tipo: "Preventivo", items: t.items, checks: t.items.map(() => true), mediciones: med, observaciones: k === 0 && e.id === "d7" ? "Se recomienda cambiar capacitor del ventilador en la próxima visita." : "Equipo operando con normalidad.", firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] });
   });
-  const corr = (eq, hace, obs, tec) => { const e = equipos.find((x) => x.id === eq), t = tipoOf(e); servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: eq, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addDays(T, -hace)), hora: "16:20", tipo: "Correctivo", resultado: "falla", items: ["Diagnóstico de la falla"], checks: [true], mediciones: {}, observaciones: obs, firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] }); e.condicion = "falla"; };
+  const corr = (eq, hace, obs, tec) => { const e = equipos.find((x) => x.id === eq); servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: eq, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addDays(T, -hace)), hora: "16:20", tipo: "Correctivo", resultado: "falla", items: ["Diagnóstico de la falla"], checks: [true], mediciones: {}, observaciones: obs, firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] }); e.condicion = "falla"; };
   servicios.forEach((x) => (x.resultado = "operativo"));
   corr("d4", 5, "El motor del ventilador no arranca: bobinado quemado. Se envía a rebobinar en taller.", miembros[2]);
   corr("d9", 2, "Fuga en la válvula de dos vías del agua helada. Queda fuera de servicio hasta cambiar la válvula.", miembros[3]);
@@ -250,7 +258,7 @@ async function removeRow(table, id) {
 }
 function afterServicioLocal(s) {
   const e = eqById(s.equipo_id);
-  if (e && (!e.ultimo_servicio || e.ultimo_servicio < s.fecha)) e.ultimo_servicio = s.fecha;
+  if (e && REINICIA_PREVENTIVO.includes(s.tipo) && (!e.ultimo_servicio || e.ultimo_servicio < s.fecha)) e.ultimo_servicio = s.fecha;
   if (e && e.condicion !== "reparacion") e.condicion = s.resultado || "operativo";
   DB.visitas.forEach((v) => { if (v.equipo_id === s.equipo_id && v.estado === "pendiente" && v.fecha <= s.fecha) v.estado = "hecho"; });
 }
@@ -277,6 +285,8 @@ async function sync(manual) {
   let sent = 0;
   try {
     for (const item of [...DB.outbox]) {
+      if (item._error && !manual) continue; // los rechazados se reintentan solo a mano
+      try {
       const fotos = [];
       for (let i = 0; i < item.fotos.length; i++) {
         const f = item.fotos[i];
@@ -286,15 +296,36 @@ async function sync(manual) {
         if (error && !/exists|duplicate/i.test(error.message)) throw error;
         fotos.push({ path, lbl: f.lbl });
       }
-      const { _pending, ...row } = item;
+      const { _pending, _error, ...row } = item;
       const { error } = await sb.from("servicios").insert({ ...row, fotos });
       if (error && error.code !== "23505") throw error;
       DB.outbox = DB.outbox.filter((x) => x.id !== item.id);
       await persist(); sent++;
+      } catch (e) {
+        if (!esRechazo(e)) throw e; // sin señal o servidor caído: se corta y se reintenta luego
+        item._error = errMsg(e); await persist(); // rechazo definitivo: se aparta para no bloquear a los demás
+      }
     }
     if (sent) { await loadCloud(); toast(sent === 1 ? "Informe sincronizado y disponible para el cliente" : `${sent} informes sincronizados`); }
   } catch (e) { S.syncErr = errMsg(e); if (manual) toast("No se pudo sincronizar: " + S.syncErr); }
   finally { S.syncing = false; refreshSyncUI(sent > 0); }
+}
+// Error que no se arregla reintentando (permiso, dato inválido, equipo eliminado…), a diferencia de un corte de red
+function esRechazo(e) {
+  const st = +(e && (e.statusCode || e.status)) || 0;
+  return !!(e && ((typeof e.code === "string" && /^[0-9A-Z]{5}$/.test(e.code)) || (st >= 400 && st < 500 && st !== 401 && st !== 408 && st !== 429)));
+}
+function outboxSheet() {
+  const mal = DB.outbox.filter((x) => x._error);
+  openSheet(`<h3 style="margin:0 0 4px">Informes sin enviar</h3><div class="t2" style="margin-bottom:12px;white-space:normal">El servidor rechazó ${mal.length === 1 ? "este informe" : "estos informes"}. Los demás se siguen enviando con normalidad.</div>
+   <div class="card list">${mal.map((x) => { const e = eqById(x.equipo_id); return `<div class="item"><div class="grow"><div class="t1">${esc(e ? e.codigo : "Equipo eliminado")} · ${fshort(x.fecha)} ${esc(x.hora || "")}</div><div class="t2" style="white-space:normal;color:var(--bad)">${esc(x._error)}</div></div>
+     <button class="iconbtn" aria-label="Descartar" onclick="busy(this,()=>descartarOutbox('${x.id}'))">${ic("trash", 18)}</button></div>`; }).join("")}</div>
+   <button class="btn pri mt" onclick="closeSheet();sync(true)">${ic("refresh")} Reintentar</button>`);
+}
+async function descartarOutbox(id) {
+  if (!(await confirmar("¿Descartar este informe? Se borrará del teléfono y no se podrá recuperar.", "Descartar", true))) return outboxSheet();
+  DB.outbox = DB.outbox.filter((x) => x.id !== id); await persist(); refreshSyncUI(true);
+  if (DB.outbox.some((x) => x._error)) outboxSheet(); else closeSheet();
 }
 function refreshSyncUI(full) {
   if (full) return rerender();
@@ -304,6 +335,8 @@ function syncBadge() {
   if (S.mode !== "cloud") return "";
   if (!navigator.onLine) return `<span class="syncpill off">${ic("off", 14)} Sin conexión${DB.outbox.length ? " · " + DB.outbox.length : ""}</span>`;
   if (S.syncing) return `<span class="syncpill"><span class="spin" style="width:12px;height:12px;border-width:2px"></span> Enviando</span>`;
+  const mal = DB.outbox.filter((x) => x._error).length;
+  if (mal) return `<button class="syncpill off" onclick="outboxSheet()">${ic("x", 14)} ${mal} con error</button>`;
   if (DB.outbox.length) return `<button class="syncpill" onclick="sync(true)">${ic("refresh", 14)} ${DB.outbox.length} por enviar</button>`;
   return "";
 }
@@ -315,7 +348,7 @@ async function refresh(quiet) {
 window.addEventListener("online", () => { refreshSyncUI(); sync(); });
 window.addEventListener("offline", () => refreshSyncUI());
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.mode === "cloud" && Date.now() - S.lastLoad > 60000) { sync(); refresh(true); } });
-setInterval(() => { if (DB.outbox.length) sync(); }, 30000);
+setInterval(() => { if (DB.outbox.some((x) => !x._error)) sync(); }, 30000);
 
 /* ================= servidor: carga y sesión ================= */
 async function loadCloud() {
@@ -334,7 +367,7 @@ async function loadCloud() {
     sb.from("clientes").select("*").order("nombre"),
     sb.from("equipos").select("*").order("codigo"),
     sb.from("servicios").select(SRV_COLS).order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(3000),
-    sb.from("reparaciones").select("*").order("enviado", { ascending: false }).limit(2000),
+    S.role === "cliente" ? sb.rpc("reparaciones_portal") : sb.from("reparaciones").select("*").order("enviado", { ascending: false }).limit(2000),
   ];
   if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
   const r = await Promise.all(q);
@@ -499,7 +532,7 @@ function eqItem(e, onclick) {
   return `<button class="item" onclick="${onclick || `go('equipo','${e.id}')`}">
   <div class="ico">${ic(t.icon)}</div>
   <div class="grow"><div class="t1">${esc(t.n)} ${esc(e.capacidad || "")} · ${esc(e.codigo)}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${esc(e.ubicacion || "Sin ubicación")}</div></div>
-  ${e.condicion && e.condicion !== "operativo" ? `<span class="pill ${cond(e).k}">${cond(e).t}</span>` : `<span class="pill ${st.k}">${st.t}</span>`}</button>`;
+  ${e.activo === false ? `<span class="pill info">De baja</span>` : e.condicion && e.condicion !== "operativo" ? `<span class="pill ${cond(e).k}">${cond(e).t}</span>` : `<span class="pill ${st.k}">${st.t}</span>`}</button>`;
 }
 function srvItem(s) {
   const e = eqById(s.equipo_id) || { codigo: "?", tipo: "split" };
@@ -593,7 +626,7 @@ SCR.hoy = () => {
     .sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.hora).localeCompare(String(b.hora)));
   const hoyV = mine.filter((v) => v.fecha === hoy), done = hoyV.filter((v) => v.estado === "hecho").length;
   const p = hoyV.length ? done / hoyV.length : 0, C = 2 * Math.PI * 26;
-  const venc = DB.equipos.filter((e) => e.activo !== false && estado(e).k === "bad" && !mine.some((v) => v.equipo_id === e.id)).sort((a, b) => estado(a).d - estado(b).d).slice(0, 5);
+  const venc = DB.equipos.filter((e) => e.activo !== false && e.condicion !== "reparacion" && estado(e).k === "bad" && !mine.some((v) => v.equipo_id === e.id)).sort((a, b) => estado(a).d - estado(b).d).slice(0, 5);
   return { t: "Hoy", h: `
   <div class="hero"><div class="row">
    <div class="grow"><div class="sm">${fdate(today(), { weekday: "long", day: "numeric", month: "long" })}</div>
@@ -609,7 +642,7 @@ SCR.hoy = () => {
     return `<button class="item" onclick="go('equipo','${e.id}')">
      <div style="width:50px;text-align:center"><div style="font-weight:700;font-size:15px">${esc(v.hora || "—")}</div>${atr ? `<div style="font-size:10.5px;color:var(--bad);font-weight:650">${fshort(v.fecha)}</div>` : ""}</div>
      <div class="dot" style="background:${hecho ? "var(--ok)" : atr ? "var(--bad)" : "var(--warn)"}"></div>
-     <div class="grow"><div class="t1">${esc(tipoOf(e).n)} ${esc(e.capacidad || "")} · ${esc(e.codigo)}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${esc(e.ubicacion || "")}</div></div>
+     <div class="grow"><div class="t1">${esc(tipoOf(e).n)} ${esc(e.capacidad || "")} · ${esc(e.codigo)}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${esc(e.ubicacion || "")}</div>${!hecho && e.condicion && e.condicion !== "operativo" ? `<span class="pill ${cond(e).k}" style="margin-top:4px">${cond(e).t}</span>` : ""}</div>
      ${hecho ? `<span class="pill ok">${ic("check", 12, 3)} Hecho</span>` : `<span class="chev">${ic("chev", 18)}</span>`}</button>`;
   }), "Tu administrador aún no te asignó visitas para hoy.<br>Puedes escanear cualquier equipo para registrar un servicio.")}
   <div class="mt2"><button class="btn pri" onclick="tab('escanear')">${ic("scan")} Escanear equipo</button></div>
@@ -661,14 +694,16 @@ function manualCode() {
 
 SCR.equipos = () => {
   const f = norm(S.filter);
-  const base = myEquipos();
+  const bajas = isAdmin() || S.role === "tecnico" ? DB.equipos.filter((e) => e.activo === false) : [];
+  if (!bajas.length) S.verBaja = false;
+  const base = S.verBaja ? bajas : myEquipos();
   const list = base.filter((e) => (S.cli === "all" || e.cliente_id === S.cli) && (!f || norm([e.codigo, e.marca, e.modelo, e.ubicacion, tipoOf(e).n, e.capacidad, cliById(e.cliente_id).nombre].join(" ")).includes(f)));
   const clis = DB.clientes.filter((c) => base.some((e) => e.cliente_id === c.id));
   return { t: "Equipos", right: isAdmin() ? `<button class="iconbtn" onclick="go('importar')" aria-label="Importar">${ic("upload", 20)}</button><button class="iconbtn" onclick="go('eqform')" aria-label="Nuevo equipo">${ic("plus", 22)}</button>` : "", h: `
   <div class="search">${ic("scan", 18)}<input placeholder="Buscar por código, marca, ubicación…" value="${esc(S.filter)}" oninput="S.filter=this.value;filterEq()"></div>
   ${clis.length > 1 ? `<div class="chips"><button class="chip ${S.cli === "all" ? "on" : ""}" onclick="S.cli='all';rerender()">Todos</button>
    ${clis.map((c) => `<button class="chip ${S.cli === c.id ? "on" : ""}" onclick="S.cli='${c.id}';rerender()">${esc(c.nombre)}</button>`).join("")}</div>` : ""}
-  <div class="sec">${list.length} equipo${list.length === 1 ? "" : "s"}</div>
+  <div class="sec row" style="justify-content:space-between">${list.length} equipo${list.length === 1 ? "" : "s"}${S.verBaja ? " de baja" : ""}${bajas.length ? `<button style="color:var(--teal);font-weight:600;font-size:13px;text-transform:none;letter-spacing:0" onclick="S.verBaja=!S.verBaja;rerender()">${S.verBaja ? "Ver activos" : `Ver ${bajas.length} de baja`}</button>` : ""}</div>
   ${base.length ? listOr(list.map((e) => eqItem(e)), "Sin resultados") : `<div class="card pad" style="text-align:center"><p style="color:var(--muted);font-size:14px">Aún no hay equipos registrados.</p>
    ${isAdmin() ? `<div class="btns"><button class="btn pri" onclick="go('eqform')">${ic("plus")} Agregar equipo</button><button class="btn sec2" onclick="go('importar')">${ic("sheet")} Desde Excel</button></div>` : ""}</div>`}` };
 };
@@ -685,9 +720,10 @@ SCR.equipo = (id) => {
    <div class="row mt" style="justify-content:space-between;padding:10px 12px;border-radius:12px;background:${bgcolor[st.k]}">
     <div style="font-size:13px"><b style="color:${color[st.k]}">${st.t}</b><div style="color:var(--muted);font-size:12px">${e.ultimo_servicio ? `Próximo preventivo: ${fdate(st.prox)} · ` : ""}cada ${e.frecuencia_meses} ${e.frecuencia_meses === 1 ? "mes" : "meses"}${vis ? ` · Visita: ${fshort(vis.fecha)} ${esc(vis.hora || "")}` : ""}</div></div>${ic("bell", 20)}</div>
    ${condCard(e)}
-   <dl class="kv mt"><dt>Cliente</dt><dd>${esc(c.nombre)}</dd><dt>Ubicación</dt><dd>${esc(e.ubicacion || "—")}</dd><dt>Refrigerante</dt><dd>${esc(e.refrigerante || "—")}</dd><dt>Último servicio</dt><dd>${e.ultimo_servicio ? fdate(e.ultimo_servicio) : "—"}</dd>${e.notas ? `<dt>Notas</dt><dd>${esc(e.notas)}</dd>` : ""}</dl></div>
-  ${S.role !== "cliente" ? `<div class="mt"><button class="btn pri" onclick="startSrv('${id}')">${ic("check")} Registrar servicio</button></div>` : ""}
-  ${isAdmin() ? `<div class="mt"><button class="btn sec2" onclick="visitaForm('${id}')">${ic("cal")} Programar visita</button></div>` : ""}
+   <dl class="kv mt"><dt>Cliente</dt><dd>${esc(c.nombre)}</dd><dt>Ubicación</dt><dd>${esc(e.ubicacion || "—")}</dd><dt>Refrigerante</dt><dd>${esc(e.refrigerante || "—")}</dd><dt>Último preventivo</dt><dd>${e.ultimo_servicio ? fdate(e.ultimo_servicio) : "—"}</dd>${e.notas ? `<dt>Notas</dt><dd>${esc(e.notas)}</dd>` : ""}</dl></div>
+  ${e.activo === false ? `<div class="card pad mt" style="background:#E6EEF6"><b>Equipo dado de baja.</b> <span class="t2">Se conserva su historial, pero no se programa ni cuenta en los indicadores.</span>${isAdmin() ? `<button class="btn sec2 mt" onclick="busy(this,()=>setActivo('${id}',true))">${ic("refresh")} Reactivar</button>` : ""}</div>` : ""}
+  ${S.role !== "cliente" && e.activo !== false ? `<div class="mt"><button class="btn pri" onclick="startSrv('${id}')">${ic("check")} Registrar servicio</button></div>` : ""}
+  ${isAdmin() && e.activo !== false ? `<div class="mt"><button class="btn sec2" onclick="visitaForm('${id}')">${ic("cal")} Programar visita</button></div>` : ""}
   ${repOf(id).length ? `<div class="sec">Reparaciones externas</div>${listOr(repOf(id).map(repItem), "")}` : ""}
   <div class="sec">Historial · ${h.length} servicio${h.length === 1 ? "" : "s"}</div>
   ${listOr(h.map(srvItem), "Sin servicios registrados")}
@@ -698,7 +734,7 @@ function condCard(e) {
   if (r) { const re = repEstado(r);
     return `<div class="card pad mt" style="border:1.5px solid ${color[re.k]};box-shadow:none">
      <div class="row" style="justify-content:space-between"><b style="color:${color.warn}">En taller externo</b><span class="pill ${re.k}">${re.t}</span></div>
-     <div class="t2" style="margin-top:4px">${esc(r.proveedor)}${r.motivo ? " · " + esc(r.motivo) : ""}<br>Enviado ${fdate(r.enviado)} · retorno estimado ${fdate(r.retorno_estimado)}</div>
+     <div class="t2" style="margin-top:4px">${esc([r.proveedor, r.motivo].filter(Boolean).join(" · "))}<br>Enviado ${fdate(r.enviado)} · retorno estimado ${fdate(r.retorno_estimado)}</div>
      ${adm ? `<div class="btns mt"><button class="btn sec2" onclick="repForm('${e.id}','${r.id}')">${ic("edit")} Editar</button><button class="btn pri" onclick="retornoForm('${r.id}')">${ic("check")} Recibir</button></div>` : ""}</div>`; }
   if (e.condicion === "falla") return `<div class="card pad mt" style="border:1.5px solid var(--bad);box-shadow:none">
      <div class="row" style="justify-content:space-between"><b style="color:var(--bad)">Equipo con falla</b><span class="pill bad">${cd.t}</span></div>
@@ -708,8 +744,8 @@ function condCard(e) {
 }
 function repItem(r) {
   const re = repEstado(r);
-  return `<button class="item" onclick="${isAdmin() ? `repForm('${r.equipo_id}','${r.id}')` : ""}"><div class="ico" style="background:${bgcolor[re.k]};color:${color[re.k]}">${ic("upload")}</div>
-   <div class="grow"><div class="t1">${esc(r.proveedor)}</div><div class="t2">${esc(r.motivo || "Reparación")} · ${fshort(r.enviado)}${r.retornado ? " → " + fshort(r.retornado) : ""}${r.costo != null ? " · S/ " + Number(r.costo).toFixed(2) : ""}</div></div>
+  return `<button class="item" ${isAdmin() ? `onclick="repForm('${r.equipo_id}','${r.id}')"` : ""}><div class="ico" style="background:${bgcolor[re.k]};color:${color[re.k]}">${ic("upload")}</div>
+   <div class="grow"><div class="t1">${esc(r.proveedor || r.motivo || "Reparación externa")}</div><div class="t2">${esc(r.proveedor ? r.motivo || "Reparación" : "Taller externo")} · ${fshort(r.enviado)}${r.retornado ? " → " + fshort(r.retornado) : ""}${r.costo != null ? " · S/ " + Number(r.costo).toFixed(2) : ""}</div></div>
    <span class="pill ${re.k}">${re.t}</span></button>`;
 }
 function repForm(eqId, rid) {
@@ -789,10 +825,11 @@ SCR.eqform = (id) => {
   <div class="btns"><div class="field" style="flex:1"><label>Capacidad</label><input class="input" id="f_capacidad" value="${v("capacidad")}" placeholder="18 000 BTU"></div><div class="field" style="flex:1"><label>Refrigerante</label><input class="input" id="f_refrigerante" value="${v("refrigerante")}" placeholder="R-410A"></div></div>
   <div class="field"><label>Ubicación</label><input class="input" id="f_ubicacion" value="${v("ubicacion")}" placeholder="Piso 3 · Sala de reuniones"></div>
   <div class="btns"><div class="field" style="flex:1"><label>Preventivo cada</label><select class="input" id="f_frecuencia_meses">${[1, 2, 3, 4, 6, 12].map((n) => `<option value="${n}" ${+e.frecuencia_meses === n ? "selected" : ""}>${n} ${n === 1 ? "mes" : "meses"}</option>`).join("")}</select></div>
-   <div class="field" style="flex:1"><label>Último servicio</label><input class="input" type="date" id="f_ultimo_servicio" value="${v("ultimo_servicio")}" max="${iso(today())}"></div></div>
+   <div class="field" style="flex:1"><label>Último preventivo</label><input class="input" type="date" id="f_ultimo_servicio" value="${v("ultimo_servicio")}" max="${iso(today())}"></div></div>
   <div class="field"><label>Código${id ? "" : " (vacío = automático)"}</label><input class="input" id="f_codigo" value="${v("codigo")}" placeholder="EQ-0001" autocapitalize="characters"></div>
   <div class="field"><label>Notas</label><textarea class="input" id="f_notas">${v("notas")}</textarea></div>
   <button class="btn pri mt" onclick="busy(this,()=>saveEq(${id ? `'${id}'` : "null"}))">${ic("check")} Guardar${id ? "" : " y generar QR"}</button>
+  ${id && e.activo !== false && srvOf(id).length ? `<button class="btn sec2 mt" onclick="busy(this,()=>setActivo('${id}',false))">${ic("box")} Dar de baja (conserva el historial)</button>` : ""}
   ${id ? `<button class="btn danger mt" onclick="busy(this,()=>delEq('${id}'))">${ic("trash")} Eliminar equipo</button>` : ""}` };
 };
 async function saveEq(id) {
@@ -803,9 +840,15 @@ async function saveEq(id) {
   S.stack.pop();
   if (id) { render("pop"); toast("Cambios guardados"); } else { go("etiqueta", saved.id); toast("Equipo " + saved.codigo + " creado"); }
 }
+async function setActivo(id, activo) {
+  if (!activo && !(await confirmar(`¿Dar de baja ${eqById(id).codigo}? Se conserva su historial y puedes reactivarlo cuando quieras.`, "Dar de baja"))) return;
+  await save("equipos", { id, activo });
+  if (!activo) S.stack = S.stack.filter((x) => x.n !== "eqform");
+  rerender(); toast(activo ? "Equipo reactivado" : "Equipo dado de baja");
+}
 async function delEq(id) {
   const n = srvOf(id).length;
-  if (!(await confirmar(`¿Eliminar ${eqById(id).codigo}?${n ? ` También se borrarán sus ${n} informes.` : ""}`, "Eliminar", true))) return;
+  if (!(await confirmar(`¿Eliminar ${eqById(id).codigo}?${n ? ` Se borrarán también sus ${n} informes, que el cliente ya no podrá ver. Si el equipo se retiró, mejor «Dar de baja».` : ""}`, "Eliminar", true))) return;
   await removeRow("equipos", id);
   S.stack = S.stack.filter((x) => x.a !== id); if (!S.stack.length) S.stack = [{ n: "equipos" }];
   render("pop"); toast("Equipo eliminado");
@@ -942,8 +985,8 @@ function reportHTML(s) {
    ${s.fotos && s.fotos.length ? `<h4>Registro fotográfico</h4><div class="ph">${s.fotos.map((f) => `<figure style="margin:0"><img ${f.src ? `src="${f.src}"` : `data-path="${esc(f.path)}" src="${urlCache.get(f.path) || "data:image/gif;base64,R0lGODlhAQABAAAAACw="}"`} alt=""><figcaption>${esc(f.lbl)}</figcaption></figure>`).join("")}</div>` : ""}
    <h4>Observaciones</h4><div>${esc(s.observaciones || "—")}</div>
    <div style="margin-top:8px">Estado del equipo al terminar: ${s.resultado === "falla" ? '<b class="badc">Con falla</b>' : '<b class="okc">Operativo</b>'}</div>
-   <div class="sign"><div>${esc(s.tecnico_nombre || "")}<br>Técnico responsable</div><div>${s.firma ? `<img src="${s.firma}" alt="">` : s.firma === undefined ? `<i style="color:#9aa">…</i><br>` : `<i style="color:#9aa">Sin firma</i><br>`}${esc(s.firmante || "")}<br>Recibido por el cliente</div></div>
-   <div class="foot"><div>Próximo mantenimiento preventivo: <b>${fdate(addMonths(parseISO(s.fecha), e.frecuencia_meses || 3))}</b><br>Escanee el QR para ver el historial completo del equipo.<br>Generado con MantenQR</div>${qrSvg(qrText(e))}</div></div>`;
+   <div class="sign"><div>${esc(s.tecnico_nombre || "")}<br>Técnico responsable</div><div>${s.firma && FIRMA_RE.test(s.firma) ? `<img src="${esc(s.firma)}" alt="">` : s.firma === undefined ? `<i style="color:#9aa">…</i><br>` : `<i style="color:#9aa">Sin firma</i><br>`}${esc(s.firmante || "")}<br>Recibido por el cliente</div></div>
+   <div class="foot"><div>Próximo mantenimiento preventivo: <b>${fdate(REINICIA_PREVENTIVO.includes(s.tipo) ? addMonths(parseISO(s.fecha), e.frecuencia_meses || 3) : estado(e).prox)}</b><br>Escanee el QR para ver el historial completo del equipo.<br>Generado con MantenQR</div>${qrSvg(qrText(e))}</div></div>`;
 }
 async function hydrate(root) {
   if (S.mode !== "cloud") return;
@@ -966,7 +1009,7 @@ SCR.informe = (id) => {
   const s = srvById(id);
   if (!s) return { t: "Informe", h: `<div class="empty">Informe no encontrado</div>` };
   return { t: infNum(s), h: `
-   ${s._pending ? `<div class="card pad row" style="background:var(--warnbg);margin-bottom:12px">${ic(navigator.onLine ? "refresh" : "off")}<div class="grow" style="font-size:13px">Guardado en este teléfono. ${navigator.onLine ? "Se está enviando…" : "Se enviará cuando haya señal."} El número se asigna al sincronizar.</div></div>` : ""}
+   ${s._error ? `<button class="card pad row" style="background:var(--badbg);margin-bottom:12px;width:100%;text-align:left" onclick="outboxSheet()">${ic("off")}<div class="grow" style="font-size:13px"><b>El servidor rechazó este informe:</b> ${esc(s._error)}<br>Toca para reintentar o descartarlo.</div></button>` : s._pending ? `<div class="card pad row" style="background:var(--warnbg);margin-bottom:12px">${ic(navigator.onLine ? "refresh" : "off")}<div class="grow" style="font-size:13px">Guardado en este teléfono. ${navigator.onLine ? "Se está enviando…" : "Se enviará cuando haya señal."} El número se asigna al sincronizar.</div></div>` : ""}
    <div class="rep-wrap" id="repwrap">${reportHTML(s)}</div>
    <div class="btns mt"><button class="btn pri" onclick="busy(this,()=>printRep('${id}'))">${ic("dl")} Descargar PDF</button>
     <button class="btn sec2" onclick="shareRep('${id}')">${ic("share")} Compartir</button></div>`,
@@ -1069,7 +1112,7 @@ function repAbiertasHTML() {
 SCR.agenda = () => {
   const T = today(), hoy = iso(T), lim = addDays(T, 30);
   const prog = DB.visitas.filter((v) => v.estado === "pendiente" && eqById(v.equipo_id)).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.hora).localeCompare(String(b.hora)));
-  const porProg = DB.equipos.filter((e) => e.activo !== false && estado(e).prox <= lim && !prog.some((v) => v.equipo_id === e.id)).sort((a, b) => estado(a).d - estado(b).d);
+  const porProg = DB.equipos.filter((e) => e.activo !== false && e.condicion !== "reparacion" && estado(e).prox <= lim && !prog.some((v) => v.equipo_id === e.id)).sort((a, b) => estado(a).d - estado(b).d);
   const byDay = {}; prog.forEach((v) => (byDay[v.fecha < hoy ? "atrasadas" : v.fecha] ||= []).push(v));
   const dayTitle = (k) => (k === "atrasadas" ? "Atrasadas" : k === hoy ? "Hoy" : fdate(k, { weekday: "long", day: "numeric", month: "long" }));
   return { t: "Agenda", h: `
@@ -1241,13 +1284,12 @@ SCR.codificacion = () => {
 };
 function nextPreview(tipo, v) {
   const p = String(v || "").trim().toUpperCase() || "EQ";
-  if (!/^[A-Z][A-Z0-9]{0,7}(-[A-Z0-9]{1,8})?$/.test(p)) return "Prefijo no válido";
-  const old = DB.empresa.prefijos; DB.empresa.prefijos = { ...(old || {}), [tipo]: p };
-  try { return "Siguiente: " + nextCodigo(tipo); } finally { DB.empresa.prefijos = old; }
+  if (!PREF_RE.test(p)) return "Prefijo no válido";
+  return "Siguiente: " + nextCodigo(tipo, null, p);
 }
 async function savePrefijos() {
   const p = {};
-  for (const k of Object.keys(TIPOS)) { const v = $("#pf_" + k).value.trim().toUpperCase(); if (!v) continue; if (!/^[A-Z][A-Z0-9]{0,7}(-[A-Z0-9]{1,8})?$/.test(v)) return toast(`Prefijo no válido para ${TIPOS[k].n}: ${v}`); p[k] = v; }
+  for (const k of Object.keys(TIPOS)) { const v = $("#pf_" + k).value.trim().toUpperCase(); if (!v) continue; if (!PREF_RE.test(v)) return toast(`Prefijo no válido para ${TIPOS[k].n}: ${v}`); p[k] = v; }
   if (S.mode === "cloud") { needOnline(); const { data, error } = await sb.rpc("guardar_prefijos", { emp: S.empresaId, p }); if (error) throw error; DB.empresa.prefijos = data; }
   else DB.empresa.prefijos = p;
   await persist(); rerender(); toast("Codificación guardada: se aplica a los equipos nuevos");
@@ -1309,7 +1351,7 @@ function fechaDe(v) {
   if (v == null || v === "") return null;
   if (v instanceof Date && !isNaN(v)) return iso(v);
   if (typeof v === "number") return iso(new Date(Math.round((v - 25569) * DAY) + new Date().getTimezoneOffset() * 60000));
-  const m = String(v).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  const m = String(v).trim().match(/^(\d{1,2})[/\-.](\d{1,2})[/\-.](\d{2,4})$/);
   if (m) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return `${y}-${pad(m[2], 2)}-${pad(m[1], 2)}`; }
   const m2 = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/); if (m2) return m2[0].slice(0, 10);
   return null;

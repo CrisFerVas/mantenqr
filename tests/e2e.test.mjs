@@ -257,6 +257,41 @@ try {
   await A.p.waitForSelector('.hdr h2:has-text("SPL-0001")');
   paso(`codificación por familias: recodifica a ${codigos.join(', ')} sin tocar los códigos propios; el QR pegado sigue funcionando`);
 
+  // ---------- auditoría: un informe rechazado no bloquea la cola ----------
+  await T.p.evaluate(() => refresh(true));
+  const eqT = await T.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'SPL-0001').id);
+  await T.p.evaluate((id) => {
+    const base = { empresa_id: S.empresaId, equipo_id: id, tecnico_id: S.uid, tecnico_nombre: S.nombre, fecha: iso(today()), hora: '10:00', tipo: 'Inspección', resultado: 'operativo', items: [], checks: [], mediciones: {}, observaciones: 'ok', firmante: '', fotos: [] };
+    DB.outbox.push({ ...base, id: crypto.randomUUID(), firma: 'firma-dañada' }, { ...base, id: crypto.randomUUID(), firma: null });
+    return persist();
+  }, eqT);
+  const nSrv = await T.p.evaluate(() => DB.servicios.length);
+  await T.p.evaluate(() => sync());
+  await T.p.waitForFunction((n) => DB.servicios.length === n + 1 && DB.outbox.length === 1 && DB.outbox[0]._error, nSrv, { timeout: 20000 });
+  await T.p.waitForSelector('.syncpill:has-text("1 con error")');
+  await T.p.locator('.syncpill').click();
+  await T.p.waitForSelector('#sheet >> text=El servidor rechazó');
+  await shot(T.p, '21-informe-rechazado.png');
+  await T.p.locator('#sheet').getByRole('button', { name: 'Descartar' }).click();
+  await T.p.locator('#sheet').getByRole('button', { name: 'Descartar' }).click();
+  await T.p.waitForFunction(() => DB.outbox.length === 0);
+  paso('un informe rechazado por el servidor se aparta (se puede reintentar o descartar) y no bloquea el envío de los demás');
+
+  // ---------- dar de baja conserva el historial ----------
+  await A.p.goto(BASE + '#/e/' + eqId);
+  await A.p.waitForSelector('.hdr h2:has-text("SPL-0001")');
+  await A.p.getByRole('button', { name: 'Editar' }).click();
+  await A.p.getByRole('button', { name: /Dar de baja/ }).click();
+  await A.p.locator('#sheet').getByRole('button', { name: 'Dar de baja' }).click();
+  await A.p.waitForSelector('text=Equipo dado de baja');
+  await A.p.evaluate(() => refresh(true));
+  assert.equal(await A.p.evaluate(() => indicadores()[0].sub), '3 de 3 operativos');
+  assert.ok(await A.p.evaluate(() => srvOf(DB.equipos.find((e) => e.codigo === 'SPL-0001').id).length) >= 1, 'conserva sus informes');
+  await A.p.getByRole('button', { name: /Reactivar/ }).click();
+  await A.p.waitForSelector('text=Registrar servicio');
+  assert.equal(await A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'SPL-0001').activo), true);
+  paso('dar de baja un equipo conserva sus informes, lo saca de los indicadores y se puede reactivar');
+
   // demo sigue funcionando
   const D = await browser.newPage();
   await D.goto(BASE);

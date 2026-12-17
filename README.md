@@ -20,12 +20,33 @@ registra mediciones y fotos, el cliente firma y el informe queda disponible al i
 - `tests/rls.test.mjs`: pruebas de permisos. `tests/e2e.test.mjs`: recorrido completo en un teléfono simulado.
 - `src/maqueta-v1.html`: la primera maqueta (solo referencia).
 
+## Reglas de los procesos
+Cómo se enlazan los procesos. La base de datos las hace cumplir; la app las repite para funcionar sin señal.
+
+| Evento | Efecto |
+| --- | --- |
+| Servicio **Preventivo** o **Instalación** | Reinicia el plazo del próximo preventivo (`equipos.ultimo_servicio`). |
+| Servicio **Correctivo** o **Inspección** | No mueve el plazo del preventivo: un correctivo no reemplaza al preventivo. |
+| Cualquier servicio | Marca como hechas las visitas pendientes de ese equipo hasta esa fecha. |
+| Servicio que deja el equipo **con falla** / **operativo** | Cambia la condición del equipo, salvo que esté en un taller externo. |
+| Envío a **taller externo** | El equipo queda «en taller» hasta registrar su retorno; no se sugiere para programar visitas. |
+| Retorno **apto** / **no apto** | Operativo / con falla (para reclamar la garantía). |
+| **Dar de baja** un equipo | Conserva sus informes; sale de la agenda y de los indicadores. Se puede reactivar. |
+| Informe sincronizado | **No se edita ni se borra.** El número, el nombre del técnico y la hora de registro los fija el servidor. |
+| Informe rechazado por el servidor | Se aparta de la cola (reintentar o descartar) para no bloquear a los demás. |
+| Técnico desactivado | No ve datos, no registra servicios y no se le asignan visitas. |
+| Portal del cliente | Ve el estado de sus reparaciones, sin costo, proveedor ni notas internas. |
+
 ## Desarrollo
 ```bash
 npm install
 npm run db:start        # Supabase local con Docker
-npm test                # build + pruebas de permisos + pruebas de la app
+npm run lint            # análisis estático del código (ESLint)
+npm test                # lint + build + pruebas de permisos + pruebas de la app
+npx supabase db lint    # análisis de las funciones SQL
+npx supabase db advisors --level info   # avisos de seguridad y rendimiento de Supabase
 ```
+Las migraciones de `supabase/migrations/` no se editan una vez publicadas: cada cambio va en un archivo nuevo.
 Para probar la app local contra el Supabase local, en la consola del navegador:
 `localStorage.setItem('mantenqr.backend', JSON.stringify({url:'http://127.0.0.1:54321', key:'<ANON_KEY de supabase status>'}))`
 

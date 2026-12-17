@@ -94,12 +94,16 @@ assert.equal((await admin.c.from('reparaciones').insert({ empresa_id: emp, equip
 assert.ok((await admin.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq2.id, proveedor: 'X', enviado: en7, retorno_estimado: hoyS })).error, 'retorno antes del envío');
 ok(await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq1.id, resultado: 'operativo' }), 'servicio en taller');
 assert.equal(await cond(), 'reparacion', 'un servicio no saca al equipo del taller');
-assert.equal(ok(await cu.c.from('reparaciones').select(), 'rep cliente').length, 1);
+assert.equal(ok(await cu.c.from('reparaciones').select(), 'rep cliente tabla').length, 0, 'el cliente no lee la tabla interna');
+const rpCli = ok(await cu.c.rpc('reparaciones_portal'), 'rep cliente');
+assert.equal(rpCli.length, 1);
+assert.ok(!('costo' in rpCli[0]) && !('proveedor' in rpCli[0]) && !('notas' in rpCli[0]), 'sin costos, proveedor ni notas');
+assert.equal(ok(await otro.c.rpc('reparaciones_portal'), 'rep otro portal').length, 0);
 assert.equal(ok(await otro.c.from('reparaciones').select(), 'rep otro').length, 0);
 assert.ok((await otro.c.from('reparaciones').insert({ empresa_id: emp2, equipo_id: eq1.id, proveedor: 'X', retorno_estimado: en7 })).error, 'no envía equipos ajenos');
 ok(await admin.c.from('reparaciones').update({ retornado: hoyS, costo: 350 }).eq('id', rep.id), 'retorno');
 assert.equal(await cond(), 'operativo');
-paso('condición del equipo: falla → taller externo → operativo; solo el admin envía a taller; el cliente ve sus reparaciones');
+paso('condición del equipo: falla → taller externo → operativo; solo el admin envía a taller; el cliente ve el estado sin costos ni proveedor');
 
 // inspección de recepción: no apto → con falla; nuevo envío por garantía → apto → operativo
 const rep2 = ok(await admin.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq1.id, proveedor: 'Rebobinados SAC', retorno_estimado: en7 }).select().single(), 'rep2');
@@ -127,6 +131,33 @@ assert.deepEqual(cods.map((x) => x.codigo).sort(), ['AA-VRF-0001', 'EQ-0001', 'P
 assert.equal(cods[0].id, eq1.id); // mismo equipo: el QR (que apunta al id) sigue sirviendo
 assert.equal(ok(await admin.c.from('equipos').insert({ empresa_id: emp, cliente_id: cliB.id, tipo: 'split' }).select('codigo').single(), 'otro').codigo, 'SPL-0003');
 paso('codificación por familias: prefijos solo del admin y validados; equipos nuevos y recodificados (SPL-0001, AA-VRF-0001…); códigos propios intactos');
+
+// auditoría: enlace de procesos e integridad de los informes
+const ultimo = async () => ok(await admin.c.from('equipos').select('ultimo_servicio').eq('id', eq2.id).single(), 'ult').ultimo_servicio;
+const antes = await ultimo();
+const sid2 = crypto.randomUUID();
+ok(await tec.c.from('servicios').insert({ id: sid2, empresa_id: emp, equipo_id: eq2.id, tipo: 'Correctivo', tecnico_nombre: 'Nombre falso', creado: '2000-01-01T00:00:00Z' }), 'correctivo');
+assert.equal(await ultimo(), antes, 'un correctivo no aplaza el preventivo');
+const s2 = ok(await admin.c.from('servicios').select('tecnico_nombre,creado').eq('id', sid2).single(), 's2');
+assert.equal(s2.tecnico_nombre, 'Luis Técnico', 'el nombre lo fija el servidor');
+assert.ok(s2.creado > '2020', 'la hora de registro la fija el servidor');
+ok(await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq2.id, tipo: 'Preventivo' }), 'preventivo');
+assert.equal(await ultimo(), hoyS, 'el preventivo sí reinicia el plazo');
+assert.ok((await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq2.id, fecha: '2099-01-01' })).error, 'sin fechas futuras');
+assert.ok((await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq2.id, tipo: 'Otro' })).error, 'tipo válido');
+assert.ok((await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq2.id, firma: 'x" onerror="alert(1)' })).error, 'firma inválida');
+ok(await tec.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq2.id, firma: 'data:image/png;base64,iVBORw0KGgo=' }), 'firma válida');
+const ed = await admin.c.from('servicios').update({ observaciones: 'cambiado' }).eq('id', sid2).select();
+assert.ok(ed.error || ed.data.length === 0, 'nadie edita un informe');
+const bo = await admin.c.from('servicios').delete().eq('id', sid2).select();
+assert.ok(bo.error || bo.data.length === 0, 'nadie borra un informe');
+assert.ok(ok(await admin.c.from('servicios').select('id').eq('id', sid2), 'sigue').length === 1);
+const tec2 = await usuario('tecnico2');
+ok(await tec2.c.rpc('unirse_como_tecnico', { p_codigo: codigo, p_nombre: 'Pedro Baja' }), 'tec2');
+ok(await admin.c.from('miembros').update({ activo: false }).eq('empresa_id', emp).eq('user_id', tec2.id), 'desactivar');
+assert.ok((await admin.c.from('visitas').insert({ empresa_id: emp, equipo_id: eq2.id, tecnico_id: tec2.id, fecha: hoyS })).error, 'sin visitas a técnicos desactivados');
+assert.ok((await tec2.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq2.id, tecnico_id: tec2.id })).error, 'el técnico desactivado no registra');
+paso('auditoría: un correctivo no aplaza el preventivo; autor, hora, tipo, fecha y firma validados por el servidor; informes inmutables; técnicos desactivados sin acceso');
 
 const anon = nuevo();
 assert.equal((await anon.from('equipos').select()).data?.length ?? 0, 0);

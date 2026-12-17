@@ -7,7 +7,8 @@
     "db:start": "supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
     "test:rls": "node tests/rls.test.mjs",
     "test:e2e": "node tests/e2e.test.mjs",
-    "test": "python3 build.py && node tests/rls.test.mjs && node tests/e2e.test.mjs"
+    "test": "npm run lint && python3 build.py && node tests/rls.test.mjs && node tests/e2e.test.mjs",
+    "lint": "eslint src/app.js src/sw.js tests"
   },
   "repository": {
     "type": "git",
@@ -19,6 +20,8 @@
   "homepage": "https://github.com/CrisFerVas/mantenqr#readme",
   "devDependencies": {
     "@supabase/supabase-js": "^2.120.1",
+    "eslint": "^9.39.5",
+    "globals": "^17.15.0",
     "supabase": "^3.6.0",
     "xlsx": "^0.18.5"
   },
