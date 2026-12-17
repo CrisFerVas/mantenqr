@@ -1,0 +1,838 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F2A44">
+<meta name="description" content="Mantenimiento de climatización con código QR: checklist, fotos, firma e informe PDF.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MantenQR">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-64.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script>if(matchMedia("(display-mode: standalone)").matches||navigator.standalone)document.documentElement.classList.add("standalone")</script>
+<title>MantenQR · Maqueta</title>
+<style>
+:root{
+  --navy:#0F2A44; --navy2:#173B5E; --teal:#0E8C7E; --teal2:#14B3A2; --tealbg:#E3F4F1;
+  --ink:#16222C; --muted:#64727D; --line:rgba(15,42,68,.10); --bg:#F2F5F8;
+  --ok:#1E9E62; --okbg:#E2F5EB; --warn:#C77D10; --warnbg:#FDF1DD; --bad:#C2453B; --badbg:#FBE5E3;
+  --glass:rgba(255,255,255,.72); --r:18px;
+  --sh:0 1px 2px rgba(15,42,68,.06),0 8px 24px rgba(15,42,68,.08);
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,Inter,Helvetica,Arial,sans-serif;
+}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%}
+body{font-family:var(--font);color:var(--ink);background:#0B1E31;overflow:hidden}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+
+/* ---------- escenario (PC) ---------- */
+.stage{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;gap:56px;
+  background:radial-gradient(900px 600px at 15% 20%,#1d5f74 0,transparent 60%),
+             radial-gradient(800px 600px at 85% 85%,#2a3f7a 0,transparent 60%),#0B1E31}
+.aside{max-width:330px;color:#DCE7EF}
+.aside h1{font-size:28px;margin:0 0 6px;color:#fff;letter-spacing:-.02em}
+.aside .tag{display:inline-block;font-size:12px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.12);margin-bottom:14px}
+.aside p{font-size:14px;line-height:1.55;color:#B8C8D5}
+.aside ol{padding-left:18px;font-size:14px;line-height:1.7;color:#B8C8D5}
+.aside .roles{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.aside .roles button{padding:8px 12px;border-radius:12px;background:rgba(255,255,255,.1);color:#fff;font-size:13px;border:1px solid rgba(255,255,255,.15)}
+.aside .roles button:hover{background:rgba(255,255,255,.2)}
+.device{position:relative;width:390px;height:844px;max-height:calc(100vh - 40px);border-radius:48px;padding:12px;
+  background:linear-gradient(145deg,#2a3440,#0d1217);box-shadow:0 30px 80px rgba(0,0,0,.55),inset 0 0 0 2px #3b4652}
+.screen-wrap{position:relative;width:100%;height:100%;border-radius:38px;overflow:hidden;background:var(--bg)}
+.notch{position:absolute;top:10px;left:50%;transform:translateX(-50%);width:110px;height:30px;border-radius:20px;background:#000;z-index:50}
+@media (max-width:820px){
+  .aside{display:none}
+  .stage{background:var(--bg)}
+  .device{width:100%;height:100%;max-height:none;border-radius:0;padding:0;box-shadow:none;background:none}
+  .screen-wrap{border-radius:0}
+  .notch{display:none}
+}
+html.standalone .aside,html.standalone .notch{display:none}
+html.standalone .stage{background:var(--bg)}
+html.standalone .device{width:100%;height:100%;max-height:none;border-radius:0;padding:0;box-shadow:none;background:none}
+html.standalone .screen-wrap{border-radius:0;max-width:560px;margin:0 auto}
+html.standalone .device .hdr{padding-top:calc(env(safe-area-inset-top,0px) + 14px)}
+.install{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:13px 15px;border-radius:16px;margin-bottom:14px;
+  background:linear-gradient(135deg,rgba(20,179,162,.35),rgba(20,179,162,.15));border:1px solid rgba(127,214,203,.45);color:#fff}
+.install img{width:40px;height:40px;border-radius:10px}
+
+/* ---------- app ---------- */
+.app{position:absolute;inset:0;display:flex;flex-direction:column;
+  background:radial-gradient(600px 400px at 100% 0,rgba(20,179,162,.10),transparent 60%),
+             radial-gradient(500px 400px at 0 100%,rgba(23,59,94,.08),transparent 60%),var(--bg)}
+.hdr{position:relative;z-index:5;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top,0px) + 14px) 16px 10px;
+  background:var(--glass);backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);border-bottom:1px solid var(--line)}
+.device:not(.full) .hdr{padding-top:48px}
+@media (max-width:820px){.device .hdr{padding-top:calc(env(safe-area-inset-top,0px) + 14px)}}
+.hdr h2{flex:1;margin:0;font-size:17px;font-weight:650;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.iconbtn{width:36px;height:36px;border-radius:12px;display:grid;place-items:center;color:var(--navy);transition:background .2s}
+.iconbtn:hover,.iconbtn:active{background:rgba(15,42,68,.07)}
+.content{flex:1;overflow-y:auto;overflow-x:hidden;padding:16px 16px 24px;-webkit-overflow-scrolling:touch}
+.content::-webkit-scrollbar{width:0}
+.tabbar{display:flex;padding:8px 8px calc(env(safe-area-inset-bottom,0px) + 10px);background:var(--glass);
+  backdrop-filter:saturate(180%) blur(18px);-webkit-backdrop-filter:saturate(180%) blur(18px);border-top:1px solid var(--line)}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:10.5px;color:var(--muted);padding:6px 0;border-radius:12px;transition:color .2s}
+.tabbar button.on{color:var(--teal)}
+.tabbar button .scan{width:46px;height:46px;margin-top:-22px;border-radius:16px;display:grid;place-items:center;color:#fff;
+  background:linear-gradient(135deg,var(--teal2),var(--teal));box-shadow:0 8px 20px rgba(14,140,126,.4)}
+
+.enter-push{animation:push .32s cubic-bezier(.2,.8,.2,1)}
+.enter-pop{animation:pop .32s cubic-bezier(.2,.8,.2,1)}
+.enter-tab{animation:fade .25s ease}
+@keyframes push{from{transform:translateX(36px);opacity:0}to{transform:none;opacity:1}}
+@keyframes pop{from{transform:translateX(-36px);opacity:0}to{transform:none;opacity:1}}
+@keyframes fade{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+
+/* ---------- componentes ---------- */
+.card{background:#fff;border-radius:var(--r);box-shadow:var(--sh);border:1px solid rgba(255,255,255,.7)}
+.pad{padding:14px 16px}
+.sec{font-size:12.5px;font-weight:650;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:20px 4px 8px}
+.row{display:flex;align-items:center;gap:12px}
+.list .item{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid var(--line);transition:background .15s}
+.list .item:last-child{border-bottom:0}
+.list button.item{width:100%;text-align:left}
+.list .item:active{background:#F5F8FA}
+.ico{width:40px;height:40px;flex:none;border-radius:12px;display:grid;place-items:center;background:var(--tealbg);color:var(--teal)}
+.grow{flex:1;min-width:0}
+.t1{font-size:15px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.t2{font-size:12.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.chev{color:#B5C0C8}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:600;padding:3px 9px;border-radius:99px;white-space:nowrap}
+.pill.ok{background:var(--okbg);color:var(--ok)} .pill.warn{background:var(--warnbg);color:var(--warn)}
+.pill.bad{background:var(--badbg);color:var(--bad)} .pill.info{background:#E6EEF6;color:var(--navy2)}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:14px;border-radius:14px;font-weight:650;font-size:15px;transition:transform .12s,filter .2s}
+.btn:active{transform:scale(.98)}
+.btn.pri{background:linear-gradient(135deg,var(--teal2),var(--teal));color:#fff;box-shadow:0 6px 16px rgba(14,140,126,.3)}
+.btn.sec2{background:#fff;color:var(--navy);box-shadow:var(--sh)}
+.btn.dark{background:var(--navy);color:#fff}
+.btn[disabled]{filter:grayscale(1);opacity:.5}
+.btns{display:flex;gap:10px} .btns .btn{flex:1}
+.field{margin-bottom:12px}
+.field label{display:block;font-size:12.5px;color:var(--muted);margin:0 0 5px 4px;font-weight:550}
+.input{width:100%;padding:12px 14px;border-radius:12px;border:1px solid var(--line);background:#fff;outline:none;font-size:15px;transition:border .2s,box-shadow .2s}
+.input:focus{border-color:var(--teal2);box-shadow:0 0 0 4px rgba(20,179,162,.15)}
+.search{display:flex;align-items:center;gap:8px;padding:10px 12px;border-radius:12px;background:rgba(15,42,68,.06);color:var(--muted)}
+.search input{border:0;background:none;outline:none;flex:1;font-size:15px}
+.chips{display:flex;gap:8px;overflow-x:auto;padding:10px 0 2px;scrollbar-width:none}
+.chips::-webkit-scrollbar{display:none}
+.chip{flex:none;padding:7px 12px;border-radius:99px;font-size:13px;background:#fff;box-shadow:var(--sh);color:var(--navy)}
+.chip.on{background:var(--navy);color:#fff}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{padding:14px}
+.kpi .n{font-size:26px;font-weight:700;letter-spacing:-.02em}
+.kpi .l{font-size:12px;color:var(--muted)}
+.hero{border-radius:22px;padding:18px;color:#fff;background:linear-gradient(135deg,var(--navy2),var(--navy));box-shadow:0 12px 30px rgba(15,42,68,.3);position:relative;overflow:hidden}
+.hero:after{content:"";position:absolute;right:-40px;top:-40px;width:160px;height:160px;border-radius:50%;background:radial-gradient(circle,rgba(20,179,162,.45),transparent 70%)}
+.hero .big{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.hero .sm{font-size:13px;opacity:.8}
+.ring{width:64px;height:64px;flex:none}
+.netchip{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:5px 10px;border-radius:99px;background:rgba(255,255,255,.14);margin-top:10px}
+
+/* checklist */
+.steps{display:flex;gap:6px;margin-bottom:14px}
+.steps div{flex:1;height:4px;border-radius:4px;background:rgba(15,42,68,.12);transition:background .3s}
+.steps div.on{background:var(--teal)}
+.chk{display:flex;align-items:center;gap:12px;padding:13px 14px;border-bottom:1px solid var(--line);width:100%;text-align:left}
+.chk:last-child{border-bottom:0}
+.box{width:24px;height:24px;flex:none;border-radius:8px;border:2px solid #C5D0D8;display:grid;place-items:center;color:#fff;transition:all .2s}
+.chk.on .box{background:var(--teal);border-color:var(--teal);transform:scale(1.05)}
+.meds{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.med{padding:10px 12px}
+.med label{font-size:11.5px;color:var(--muted);display:block;margin-bottom:4px}
+.med .iw{display:flex;align-items:baseline;gap:4px}
+.med input{width:100%;border:0;outline:none;font-size:20px;font-weight:650;background:none;padding:0}
+.med span{font-size:12px;color:var(--muted)}
+.fotos{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.foto{aspect-ratio:4/3;border-radius:14px;overflow:hidden;position:relative;background:#E7EDF1;display:grid;place-items:center;color:var(--muted);font-size:12.5px;text-align:center}
+.foto img{width:100%;height:100%;object-fit:cover}
+.foto .lbl{position:absolute;left:8px;top:8px;font-size:11px;font-weight:650;padding:3px 8px;border-radius:99px;background:rgba(0,0,0,.55);color:#fff}
+.foto .x{position:absolute;right:6px;top:6px;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center}
+.add{border:2px dashed #C5D0D8;background:transparent}
+.firma{width:100%;height:170px;border-radius:14px;background:#fff;touch-action:none;display:block;box-shadow:inset 0 0 0 1px var(--line)}
+textarea.input{min-height:80px;resize:vertical}
+
+/* escáner */
+.cam{position:relative;aspect-ratio:3/4;border-radius:22px;overflow:hidden;background:#05101b}
+.cam video{width:100%;height:100%;object-fit:cover}
+.cam .frame{position:absolute;inset:18% 14%;border-radius:22px;box-shadow:0 0 0 999px rgba(5,16,27,.45)}
+.cam .frame:before,.cam .frame:after{content:"";position:absolute;inset:0;border-radius:22px;border:3px solid transparent;
+  border-top-color:var(--teal2);border-left-color:var(--teal2);clip-path:polygon(0 0,30% 0,30% 4px,4px 4px,4px 30%,0 30%)}
+.cam .frame:after{transform:rotate(180deg)}
+.cam .line{position:absolute;left:16%;right:16%;height:2px;background:linear-gradient(90deg,transparent,var(--teal2),transparent);box-shadow:0 0 12px var(--teal2);animation:scan 2.2s ease-in-out infinite}
+@keyframes scan{0%,100%{top:22%}50%{top:76%}}
+.cam .msg{position:absolute;left:0;right:0;bottom:16px;text-align:center;color:#fff;font-size:13px;opacity:.85}
+.cam .fakeqr{position:absolute;inset:30% 30%;opacity:.22;filter:blur(.4px)}
+
+/* informe */
+.rep-wrap{background:#E9EEF2;border-radius:16px;padding:10px;overflow:hidden}
+.rep{background:#fff;color:#1b2730;font-size:10px;line-height:1.45;padding:22px 20px;border-radius:6px;box-shadow:0 2px 10px rgba(0,0,0,.08);font-family:Helvetica,Arial,sans-serif}
+.rep .top{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid var(--teal);padding-bottom:8px;margin-bottom:10px}
+.rep .logo{display:flex;align-items:center;gap:6px;font-weight:700;color:var(--navy);font-size:12px}
+.rep .logo i{width:22px;height:22px;border-radius:6px;background:linear-gradient(135deg,var(--teal2),var(--navy));display:inline-block}
+.rep h3{margin:0;font-size:13px;color:var(--navy)} .rep h4{margin:12px 0 5px;font-size:10.5px;color:var(--teal);text-transform:uppercase;letter-spacing:.05em}
+.rep table{width:100%;border-collapse:collapse}
+.rep td,.rep th{padding:4px 5px;border-bottom:1px solid #e3e8ec;text-align:left;vertical-align:top}
+.rep th{background:#F1F5F8;font-weight:700;color:var(--navy)}
+.rep .g2{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.rep .ph{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.rep .ph img{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:4px}
+.rep .ph figcaption{font-size:9px;color:#667}
+.rep .sign{display:flex;justify-content:space-between;gap:20px;margin-top:14px}
+.rep .sign div{flex:1;border-top:1px solid #9aa;padding-top:4px;text-align:center;font-size:9px;color:#556}
+.rep .sign img{height:50px;display:block;margin:0 auto -4px}
+.rep .foot{margin-top:14px;font-size:8.5px;color:#889;display:flex;justify-content:space-between;align-items:center;gap:10px}
+.rep .foot svg{width:54px;height:54px}
+.okc{color:var(--ok);font-weight:700}.badc{color:var(--bad);font-weight:700}
+
+/* etiqueta QR */
+.label{width:260px;margin:0 auto;background:#fff;border-radius:16px;padding:16px;text-align:center;box-shadow:var(--sh);border:1px solid var(--line)}
+.label .q{width:180px;margin:6px auto}
+.label .code{font-size:20px;font-weight:800;letter-spacing:.04em;color:var(--navy)}
+.label small{display:block;color:var(--muted);font-size:11px}
+
+/* login */
+.login{position:absolute;inset:0;display:flex;flex-direction:column;justify-content:flex-end;padding:28px 22px calc(env(safe-area-inset-bottom,0px) + 28px);
+  background:radial-gradient(500px 380px at 80% 10%,rgba(20,179,162,.55),transparent 60%),radial-gradient(500px 400px at 0 60%,rgba(42,63,122,.7),transparent 60%),var(--navy);color:#fff}
+.login .brand{display:flex;align-items:center;gap:10px;font-size:26px;font-weight:750;letter-spacing:-.02em}
+.login .brand i{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;background:rgba(255,255,255,.14);backdrop-filter:blur(10px)}
+.login p{color:#BFD0DD;font-size:15px;line-height:1.5;margin:10px 0 26px}
+.rolecard{display:flex;align-items:center;gap:14px;width:100%;text-align:left;padding:15px;border-radius:18px;margin-bottom:10px;
+  background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.16);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);color:#fff;transition:background .2s,transform .12s}
+.rolecard:active{transform:scale(.98)} .rolecard:hover{background:rgba(255,255,255,.17)}
+.rolecard .ico{background:rgba(255,255,255,.15);color:#fff}
+.rolecard .t2{color:#BFD0DD}
+
+.toast{position:absolute;left:50%;bottom:96px;transform:translate(-50%,20px);opacity:0;z-index:99;background:rgba(15,42,68,.92);color:#fff;
+  padding:11px 16px;border-radius:14px;font-size:13.5px;box-shadow:0 10px 30px rgba(0,0,0,.25);transition:all .3s;max-width:86%;text-align:center;pointer-events:none;backdrop-filter:blur(10px)}
+.toast.on{opacity:1;transform:translate(-50%,0)}
+.sheet-bg{position:absolute;inset:0;background:rgba(10,20,30,.35);z-index:60;opacity:0;transition:opacity .25s}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:61;background:#fff;border-radius:22px 22px 0 0;padding:10px 16px calc(env(safe-area-inset-bottom,0px) + 18px);transform:translateY(100%);transition:transform .3s cubic-bezier(.2,.8,.2,1);max-height:80%;overflow:auto}
+.sheet.on{transform:none}.sheet-bg.on{opacity:1}
+.sheet .grab{width:40px;height:5px;border-radius:3px;background:#D5DDE3;margin:0 auto 12px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:90px;padding-top:6px}
+.bars div{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:10px;color:var(--muted);height:100%;justify-content:flex-end}
+.bars b{display:block;width:100%;border-radius:6px 6px 3px 3px;background:linear-gradient(180deg,var(--teal2),var(--teal));min-height:3px;transition:height .6s}
+.empty{padding:30px 10px;text-align:center;color:var(--muted);font-size:14px}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:14px}
+.kv dt{color:var(--muted)} .kv dd{margin:0;font-weight:550;text-align:right}
+.mt{margin-top:12px}.mt2{margin-top:20px}
+
+#print-area{display:none}
+@media print{
+  @page{size:A4;margin:12mm}
+  body{background:#fff;overflow:visible;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  .stage{display:none!important}
+  #print-area{display:block}
+  #print-area .rep{box-shadow:none;font-size:11px;padding:0}
+  #print-area .label{box-shadow:none;border:1px dashed #999}
+}
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="aside">
+    <span class="tag">Maqueta clicable · datos de ejemplo</span>
+    <h1>MantenQR</h1>
+    <p>Mantenimiento de climatización con código QR: el técnico escanea el equipo, llena el checklist, toma fotos, el cliente firma y el informe PDF sale solo.</p>
+    <ol>
+      <li>Entra como <b>Técnico</b> y abre un servicio de la agenda.</li>
+      <li>Completa checklist, mediciones, fotos y firma.</li>
+      <li>Mira el informe generado y descárgalo en PDF.</li>
+      <li>Cambia a <b>Administrador</b> o <b>Cliente</b> para ver sus pantallas.</li>
+    </ol>
+    <div class="roles">
+      <button onclick="login('tecnico')">Técnico</button>
+      <button onclick="login('admin')">Administrador</button>
+      <button onclick="login('cliente')">Cliente</button>
+      <button onclick="resetDemo()">Reiniciar demo</button>
+    </div>
+    <div class="roles" id="aside-install"></div>
+  </div>
+  <div class="device" id="device">
+    <div class="screen-wrap">
+      <div class="notch"></div>
+      <div class="app" id="app"></div>
+      <div class="toast" id="toast"></div>
+      <div class="sheet-bg" id="sheetbg" onclick="closeSheet()"></div>
+      <div class="sheet" id="sheet"></div>
+    </div>
+  </div>
+</div>
+<div id="print-area"></div>
+
+<script>/*QRLIB*/</script>
+<script>
+"use strict";
+/* ================= utilidades ================= */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const DAY=864e5;
+const today=()=>{const d=new Date();d.setHours(0,0,0,0);return d};
+const addDays=(d,n)=>new Date(+d+n*DAY);
+const addMonths=(d,n)=>{const x=new Date(d);x.setMonth(x.getMonth()+n);return x};
+const iso=d=>{const x=new Date(d);return x.getFullYear()+"-"+String(x.getMonth()+1).padStart(2,"0")+"-"+String(x.getDate()).padStart(2,"0")};
+const fdate=(d,o)=>new Date(d).toLocaleDateString("es-PE",o||{day:"2-digit",month:"short",year:"numeric"});
+const fshort=d=>new Date(d).toLocaleDateString("es-PE",{day:"numeric",month:"short"});
+const uid=p=>p+Math.random().toString(36).slice(2,8).toUpperCase();
+
+const I={
+ back:'<path d="M15 18l-6-6 6-6"/>',chev:'<path d="M9 18l6-6-6-6"/>',
+ scan:'<path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/><path d="M7 12h10"/>',
+ home:'<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+ box:'<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 21h10M8 9h8M8 13h5"/>',
+ user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+ cal:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ more:'<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+ doc:'<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+ snow:'<path d="M12 2v20M4.9 6l14.2 12M4.9 18L19.1 6"/><path d="M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+ fan:'<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 3 2 2 4l-4 3M14 12c4 0 7 1 7 4 0 2-2 3-4 2l-3-4M12 14c0 4-1 7-4 7-2 0-3-2-2-4l4-3M10 12c-4 0-7-1-7-4 0-2 2-3 4-2l3 4"/>',
+ drop:'<path d="M12 3s7 7.5 7 12a7 7 0 01-14 0c0-4.5 7-12 7-12z"/>',
+ wind:'<path d="M3 8h11a3 3 0 10-3-3M3 12h15a3 3 0 11-3 3M3 16h7"/>',
+ cube:'<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/>',
+ check:'<path d="M5 12l5 5L20 7"/>',cam:'<path d="M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1z"/><circle cx="12" cy="13" r="4"/>',
+ x:'<path d="M6 6l12 12M18 6L6 18"/>',dl:'<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',share:'<path d="M4 12v8h16v-8M12 3v13M7 8l5-5 5 5"/>',
+ qr:'<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7M17 21v0"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',wifi:'<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1"/>',
+ off:'<path d="M2 2l20 20M8.5 16a5 5 0 017 0M5 12.5a10 10 0 015-2.8M14.5 9.8A10 10 0 0119 12.5M2 9a15 15 0 014.5-2.9M10.5 5.1A15 15 0 0122 9"/>',
+ team:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 1.5 4.5 4"/>',
+ bldg:'<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3"/>',
+ card:'<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M2 10h20M6 15h4"/>',swap:'<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>',
+ refresh:'<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',bell:'<path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"/>',
+ gauge:'<path d="M12 14l4-4"/><path d="M3.5 18a10 10 0 1117 0"/>',pin:'<path d="M12 21s-7-6.2-7-11a7 7 0 0114 0c0 4.8-7 11-7 11z"/><circle cx="12" cy="10" r="2.5"/>',
+ sign:'<path d="M3 17c3 0 4-5 6-5s1 5 4 5 3-3 5-3 2 2 3 2"/><path d="M3 21h18"/>',
+};
+const ic=(n,s=20,w=2)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${I[n]||""}</svg>`;
+
+/* ================= catálogo ================= */
+const MED={
+ psi_succion:{l:"Presión succión",u:"psi"},psi_descarga:{l:"Presión descarga",u:"psi"},
+ amperaje:{l:"Corriente",u:"A"},voltaje:{l:"Voltaje",u:"V"},
+ t_retorno:{l:"Temp. retorno aire",u:"°C"},t_suministro:{l:"Temp. suministro",u:"°C"},
+ t_agua_in:{l:"Agua helada entrada",u:"°C"},t_agua_out:{l:"Agua helada salida",u:"°C"},
+ rpm:{l:"Velocidad",u:"RPM"},
+};
+const TIPOS={
+ split:{n:"Split",icon:"snow",items:["Limpieza de filtros","Limpieza de serpentín evaporador","Limpieza de bandeja y drenaje","Lavado de serpentín condensador","Ajuste de conexiones eléctricas","Revisión de aislamiento de tuberías","Prueba de funcionamiento y control remoto"],med:["psi_succion","amperaje","voltaje","t_retorno","t_suministro"]},
+ vrf:{n:"VRF",icon:"cube",items:["Limpieza de serpentín condensador","Revisión de ventiladores y motores","Lectura de códigos de error en tarjeta","Ajuste de borneras y contactores","Revisión de aislamiento y soportes","Prueba de funcionamiento en modo frío"],med:["psi_succion","psi_descarga","amperaje","voltaje"]},
+ cassette:{n:"Cassette (VRF interior)",icon:"snow",items:["Limpieza de filtros y panel","Limpieza de serpentín","Prueba de bomba de condensado","Limpieza de bandeja y drenaje","Revisión de control y sensores"],med:["t_retorno","t_suministro","amperaje"]},
+ chiller:{n:"Chiller",icon:"drop",items:["Revisión de alarmas e historial del controlador","Inspección de fugas en circuitos","Revisión de nivel y estado de aceite","Limpieza de serpentines / tubos","Ajuste eléctrico y termografía de tablero","Verificación de bombas y flujo de agua"],med:["psi_succion","psi_descarga","amperaje","voltaje","t_agua_in","t_agua_out"]},
+ fancoil:{n:"Fan coil",icon:"fan",items:["Cambio o limpieza de filtros","Limpieza de serpentín","Revisión de válvula de 2/3 vías","Limpieza de bandeja y drenaje","Revisión de motor ventilador"],med:["t_retorno","t_suministro","amperaje"]},
+ extractor:{n:"Extractor",icon:"wind",items:["Limpieza de rodete y carcasa","Revisión y tensión de fajas","Lubricación de rodamientos","Ajuste de conexiones eléctricas","Revisión de dampers y ductos"],med:["amperaje","voltaje","rpm"]},
+};
+
+/* ================= datos demo ================= */
+const KEY="mantenqr-demo-v1";
+function seed(){
+ const T=today();
+ const clientes=[
+  {id:"C1",n:"Clínica Demo Miraflores",dir:"Av. Ejemplo 123, Miraflores",contacto:"Ing. Rosa Quispe"},
+  {id:"C2",n:"Banco Demo – Agencia San Isidro",dir:"Calle Muestra 456, San Isidro",contacto:"Sr. Jorge Paredes"},
+  {id:"C3",n:"Centro Comercial Demo Surco",dir:"Av. Prueba 789, Santiago de Surco",contacto:"Ing. Carla Medina"},
+ ];
+ const tecnicos=[{id:"T1",n:"Luis Ramírez"},{id:"T2",n:"Miguel Torres"},{id:"T3",n:"Ana Huamán"}];
+ const E=(id,tipo,marca,modelo,cap,ref,cli,ubi,freq,hace)=>({id,tipo,marca,modelo,cap,ref,cli,ubi,freq,ultimo:iso(addDays(T,-hace))});
+ const equipos=[
+  E("EQ-0001","split","Midea","MSAFB-24","24 000 BTU","R-410A","C1","Piso 2 · Consultorio 204",3,80),
+  E("EQ-0002","split","LG","S4-W18KL","18 000 BTU","R-32","C1","Piso 1 · Recepción",3,98),
+  E("EQ-0003","vrf","Daikin","RXYQ20","20 HP","R-410A","C1","Azotea · Condensadora 1",3,45),
+  E("EQ-0004","fancoil","Carrier","42CE-036","3 TR","Agua helada","C3","Tienda ancla 2",3,118),
+  E("EQ-0005","chiller","Carrier","30XA-120","120 TR","R-134a","C3","Sótano 2 · Cuarto de máquinas",1,26),
+  E("EQ-0006","extractor","Soler & Palau","CMP-1840","3 HP","—","C3","Patio de comidas",6,176),
+  E("EQ-0007","split","York","YHFE36","36 000 BTU","R-410A","C2","Hall de atención",3,84),
+  E("EQ-0008","split","Midea","MSAFA-12","12 000 BTU","R-410A","C2","Gerencia",3,12),
+  E("EQ-0009","fancoil","Trane","FCD-24","2 TR","Agua helada","C3","Pasillo central · Nivel 1",3,104),
+  E("EQ-0010","cassette","Daikin","FXFQ63","24 000 BTU","R-410A","C1","Sala de espera",3,88),
+ ];
+ const servicios=[];let n=118;
+ const vals={psi_succion:[118,132],psi_descarga:[350,410],amperaje:[6,14],voltaje:[218,229],t_retorno:[23,26],t_suministro:[11,14],t_agua_in:[11,13],t_agua_out:[6,7.5],rpm:[880,960]};
+ const r=(a,b)=>Math.round((a+Math.random()*(b-a))*10)/10;
+ equipos.forEach(e=>{
+  for(let k=2;k>=0;k--){
+   const f=addMonths(new Date(e.ultimo),-e.freq*k);
+   const med={};TIPOS[e.tipo].med.forEach(m=>med[m]=String(r(...vals[m])));
+   servicios.push({id:"INF-2026-"+String(n++).padStart(4,"0"),eq:e.id,fecha:iso(f),hora:"10:"+String(10+k*7).padStart(2,"0"),tec:tecnicos[k%3].id,
+     tipo:"Preventivo",checks:TIPOS[e.tipo].items.map(()=>true),med,fotos:[],firma:null,firmante:clientes.find(c=>c.id===e.cli).contacto,
+     obs:k===0&&e.id==="EQ-0007"?"Se recomienda cambiar capacitor del ventilador en próxima visita.":"Equipo operando con normalidad.",sync:true});
+  }
+ });
+ const agenda=[
+  {id:"A1",eq:"EQ-0002",hora:"08:30",tec:"T1",estado:"pendiente"},
+  {id:"A2",eq:"EQ-0010",hora:"10:00",tec:"T1",estado:"pendiente"},
+  {id:"A3",eq:"EQ-0001",hora:"11:30",tec:"T1",estado:"pendiente"},
+  {id:"A4",eq:"EQ-0007",hora:"15:00",tec:"T1",estado:"pendiente"},
+ ];
+ return {empresa:{n:"ClimaServ Demo S.A.C.",ruc:"20000000000 (demo)"},clientes,tecnicos,equipos,servicios,agenda,online:true,fecha:iso(T)};
+}
+let DB;
+function load(){try{const d=JSON.parse(localStorage.getItem(KEY));if(d&&d.fecha===iso(today()))return d}catch(e){}return null}
+function save(){try{localStorage.setItem(KEY,JSON.stringify(DB))}catch(e){toast("Memoria del navegador llena: las fotos no se guardarán al recargar")}}
+DB=load()||seed();
+
+const eqById=id=>DB.equipos.find(e=>e.id===id);
+const cliById=id=>DB.clientes.find(c=>c.id===id);
+const tecById=id=>DB.tecnicos.find(t=>t.id===id);
+const srvById=id=>DB.servicios.find(s=>s.id===id);
+const srvOf=id=>DB.servicios.filter(s=>s.eq===id).sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id.localeCompare(a.id));
+function estado(e){
+ const prox=addMonths(new Date(e.ultimo+"T00:00"),e.freq);const d=Math.round((prox-today())/DAY);
+ if(d<0)return{k:"bad",t:`Vencido hace ${-d} d`,prox,d};
+ if(d<=14)return{k:"warn",t:d===0?"Toca hoy":`En ${d} días`,prox,d};
+ return{k:"ok",t:"Al día",prox,d};
+}
+const color={ok:"var(--ok)",warn:"var(--warn)",bad:"var(--bad)"};
+
+/* ================= navegación ================= */
+const S={role:null,stack:[],draft:null,filter:"",cli:"all",cleanup:null};
+const TABS={
+ tecnico:[["hoy","Hoy","home"],["equipos","Equipos","box"],["escanear","Escanear","scan"],["historial","Informes","doc"],["perfil","Perfil","user"]],
+ admin:[["panel","Panel","grid"],["agenda","Agenda","cal"],["escanear","Escanear","scan"],["equipos","Equipos","box"],["mas","Más","more"]],
+ cliente:[["c_equipos","Mis equipos","box"],["c_informes","Informes","doc"],["perfil","Perfil","user"]],
+};
+function login(role){S.role=role;S.stack=[{n:TABS[role][0][0]}];render("tab")}
+function logout(){S.role=null;S.stack=[];render("tab")}
+function go(n,a){S.stack.push({n,a});render("push")}
+function back(){if(S.stack.length>1){S.stack.pop();render("pop")}}
+function tab(n){S.stack=[{n}];render("tab")}
+function rerender(){render(null)}
+
+function render(anim){
+ closeSheet(true);
+ if(S.cleanup){try{S.cleanup()}catch(e){}S.cleanup=null}
+ const app=$("#app");
+ if(!S.role){app.innerHTML=Login();return}
+ const cur=S.stack[S.stack.length-1];
+ const v=SCR[cur.n](cur.a);
+ const tabs=TABS[S.role];
+ const root=S.stack[0].n;
+ app.innerHTML=`
+  <div class="hdr">${S.stack.length>1?`<button class="iconbtn" onclick="back()" aria-label="Volver">${ic("back",22)}</button>`:""}
+   <h2>${esc(v.t)}</h2>${v.right||""}</div>
+  <div class="content ${anim?"enter-"+anim:""}" id="content">${v.h}</div>
+  ${v.noTabs?"":`<nav class="tabbar">${tabs.map(([k,l,i])=>k==="escanear"
+    ?`<button onclick="tab('escanear')" class="${root===k?"on":""}"><span class="scan">${ic(i,24)}</span>${l}</button>`
+    :`<button onclick="tab('${k}')" class="${root===k?"on":""}">${ic(i,22)}${l}</button>`).join("")}</nav>`}`;
+ if(v.after)v.after();
+}
+
+/* ================= componentes ================= */
+function eqItem(e,onclick){
+ const st=estado(e),t=TIPOS[e.tipo];
+ return `<button class="item" onclick="${onclick||`go('equipo','${e.id}')`}">
+  <div class="ico">${ic(t.icon)}</div>
+  <div class="grow"><div class="t1">${esc(t.n)} ${esc(e.cap)} · ${esc(e.id)}</div><div class="t2">${esc(cliById(e.cli).n)} · ${esc(e.ubi)}</div></div>
+  <span class="pill ${st.k}">${st.t}</span></button>`;
+}
+function srvItem(s){
+ const e=eqById(s.eq);
+ return `<button class="item" onclick="go('informe','${s.id}')">
+  <div class="ico" style="background:#E6EEF6;color:var(--navy2)">${ic("doc")}</div>
+  <div class="grow"><div class="t1">${esc(s.id)} · ${esc(TIPOS[e.tipo].n)} ${esc(e.cap)}</div>
+  <div class="t2">${fdate(s.fecha)} · ${esc(cliById(e.cli).n)}</div></div>
+  ${s.sync?`<span class="chev">${ic("chev",18)}</span>`:`<span class="pill warn">Por sincronizar</span>`}</button>`;
+}
+function qrSvg(text){const q=qrcode(0,"M");q.addData(text);q.make();return q.createSvgTag({cellSize:4,margin:2,scalable:true})}
+
+/* ================= pantallas ================= */
+function Login(){
+ return `<div class="login enter-tab">
+  <div class="brand"><i>${ic("qr",26)}</i>MantenQR</div>
+  <p>Escanea el equipo, registra el mantenimiento y entrega el informe con fotos y firma en un minuto.</p>
+  ${installBanner()}
+  <div style="font-size:13px;color:#9FB4C4;margin:0 0 10px 4px">Entrar como (demo)</div>
+  ${[["tecnico","Técnico","Agenda del día, checklist y firma","scan"],["admin","Administrador","Panel, agenda, equipos y etiquetas QR","grid"],["cliente","Cliente","Sus equipos e informes","bldg"]]
+   .map(([r,t,d,i])=>`<button class="rolecard" onclick="login('${r}')"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${t}</div><div class="t2">${d}</div></div>${ic("chev",18)}</button>`).join("")}
+  <div style="text-align:center;font-size:12px;color:#8AA2B5;margin-top:10px">${esc(DB.empresa.n)} · datos ficticios</div></div>`;
+}
+
+const SCR={};
+
+SCR.hoy=()=>{
+ const ag=DB.agenda,done=ag.filter(a=>a.estado==="hecho").length,pend=DB.servicios.filter(s=>!s.sync).length;
+ const p=ag.length?done/ag.length:0,C=2*Math.PI*26;
+ return{t:"Hoy",right:`<button class="iconbtn" onclick="toggleNet()" aria-label="Conexión">${ic(DB.online?"wifi":"off",20)}</button>`,h:`
+ <div class="hero"><div class="row">
+  <div class="grow"><div class="sm">${fdate(today(),{weekday:"long",day:"numeric",month:"long"})}</div>
+   <div class="big">Hola, Luis</div><div class="sm">${done} de ${ag.length} servicios completados</div>
+   <button class="netchip" onclick="toggleNet()">${ic(DB.online?"wifi":"off",14)} ${DB.online?"En línea":"Sin conexión"}${pend?` · ${pend} por sincronizar`:""}</button></div>
+  <svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" stroke="rgba(255,255,255,.18)" stroke-width="7" fill="none"/>
+   <circle cx="32" cy="32" r="26" stroke="#5FE0CF" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C*(1-p)}" transform="rotate(-90 32 32)" style="transition:stroke-dashoffset .8s"/>
+   <text x="32" y="37" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">${Math.round(p*100)}%</text></svg></div></div>
+ <div class="sec">Agenda</div>
+ <div class="card list">${ag.map(a=>{const e=eqById(a.eq),c=cliById(e.cli),hecho=a.estado==="hecho";
+  return `<button class="item" onclick="go('equipo','${e.id}')">
+   <div style="width:46px;text-align:center"><div style="font-weight:700;font-size:15px">${a.hora}</div></div>
+   <div class="dot" style="background:${hecho?"var(--ok)":"var(--warn)"}"></div>
+   <div class="grow"><div class="t1">${esc(TIPOS[e.tipo].n)} ${esc(e.cap)}</div><div class="t2">${esc(c.n)} · ${esc(e.ubi)}</div></div>
+   ${hecho?`<span class="pill ok">${ic("check",12,3)} Hecho</span>`:`<span class="chev">${ic("chev",18)}</span>`}</button>`}).join("")}</div>
+ <div class="mt2"><button class="btn pri" onclick="tab('escanear')">${ic("scan")} Escanear equipo</button></div>`};
+};
+
+SCR.escanear=()=>{
+ const camOK=!!(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia);
+ return{t:"Escanear QR",h:`
+ <div class="cam" id="cam"><video id="vid" playsinline muted></video>
+  <div class="fakeqr" id="fakeqr">${qrSvg("MQR:EQ-0001")}</div>
+  <div class="frame"></div><div class="line"></div><div class="msg" id="cammsg">Apunta al código QR del equipo</div></div>
+ <div class="btns mt">${camOK?`<button class="btn sec2" onclick="startCam()">${ic("cam")} Usar cámara</button>`:""}
+  <button class="btn sec2" onclick="manualCode()">${ic("qr")} Escribir código</button></div>
+ <div class="sec">Simular escaneo</div>
+ <div class="card list">${DB.equipos.slice(0,5).map(e=>eqItem(e,`fakeScan('${e.id}')`)).join("")}</div>`,
+ after(){S.cleanup=stopCam}};
+};
+let stream=null,scanTimer=null;
+async function startCam(){
+ try{
+  stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"environment"}});
+  const v=$("#vid");v.srcObject=stream;await v.play();$("#fakeqr").style.display="none";
+  if(!("BarcodeDetector" in window)){$("#cammsg").textContent="Este navegador no lee QR: usa la simulación";return}
+  const det=new BarcodeDetector({formats:["qr_code"]});
+  const loop=async()=>{if(!stream)return;try{const r=await det.detect(v);if(r.length){handleCode(r[0].rawValue);return}}catch(e){}scanTimer=setTimeout(loop,250)};loop();
+ }catch(e){toast("No se pudo abrir la cámara aquí. Usa “Simular escaneo”.")}
+}
+function stopCam(){clearTimeout(scanTimer);if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}}
+function handleCode(raw){
+ const id=String(raw).replace(/^MQR:/,"").trim().toUpperCase();
+ if(eqById(id)){stopCam();if(navigator.vibrate)navigator.vibrate(40);toast("Equipo "+id+" encontrado");go("equipo",id)}
+ else toast("Código no reconocido: "+raw);
+}
+function fakeScan(id){$("#cammsg").textContent="Leyendo…";$(".line").style.animationDuration=".6s";setTimeout(()=>handleCode("MQR:"+id),650)}
+function manualCode(){
+ openSheet(`<h3 style="margin:0 0 12px">Código del equipo</h3>
+  <div class="field"><input class="input" id="mc" placeholder="Ej.: EQ-0003" autocapitalize="characters"></div>
+  <button class="btn pri" onclick="closeSheet();handleCode($('#mc').value)">Buscar</button>`);
+ setTimeout(()=>$("#mc")&&$("#mc").focus(),300);
+}
+
+SCR.equipos=()=>{
+ const f=S.filter.toLowerCase();
+ const list=DB.equipos.filter(e=>(S.cli==="all"||e.cli===S.cli)&&(!f||[e.id,e.marca,e.modelo,e.ubi,TIPOS[e.tipo].n,cliById(e.cli).n].join(" ").toLowerCase().includes(f)));
+ return{t:"Equipos",right:S.role==="admin"?`<button class="iconbtn" onclick="go('nuevo')" aria-label="Nuevo">${ic("plus",22)}</button>`:"",h:`
+ <div class="search">${ic("scan",18)}<input placeholder="Buscar por código, marca, ubicación…" value="${esc(S.filter)}" oninput="S.filter=this.value;filterEq()"></div>
+ <div class="chips"><button class="chip ${S.cli==="all"?"on":""}" onclick="S.cli='all';rerender()">Todos</button>
+  ${DB.clientes.map(c=>`<button class="chip ${S.cli===c.id?"on":""}" onclick="S.cli='${c.id}';rerender()">${esc(c.n.replace(/ Demo.*/,""))}</button>`).join("")}</div>
+ <div class="sec">${list.length} equipos</div>
+ <div class="card list" id="eqlist">${list.map(e=>eqItem(e)).join("")||`<div class="empty">Sin resultados</div>`}</div>`};
+};
+function filterEq(){const pos=$(".search input").selectionStart;rerender();const i=$(".search input");i.focus();i.setSelectionRange(pos,pos)}
+
+SCR.equipo=id=>{
+ const e=eqById(id),t=TIPOS[e.tipo],c=cliById(e.cli),st=estado(e),h=srvOf(id);
+ return{t:e.id,right:S.role==="admin"?`<button class="iconbtn" onclick="go('etiqueta','${id}')" aria-label="Etiqueta QR">${ic("qr",20)}</button>`:"",h:`
+ <div class="card pad"><div class="row"><div class="ico" style="width:52px;height:52px;border-radius:16px">${ic(t.icon,26)}</div>
+  <div class="grow"><div class="t1" style="font-size:17px">${esc(t.n)} ${esc(e.cap)}</div><div class="t2">${esc(e.marca)} ${esc(e.modelo)}</div></div></div>
+  <div class="row mt" style="justify-content:space-between;padding:10px 12px;border-radius:12px;background:${st.k==="ok"?"var(--okbg)":st.k==="warn"?"var(--warnbg)":"var(--badbg)"}">
+   <div style="font-size:13px"><b style="color:${color[st.k]}">${st.t}</b><div style="color:var(--muted);font-size:12px">Próximo preventivo: ${fdate(st.prox)} · cada ${e.freq} ${e.freq===1?"mes":"meses"}</div></div>${ic("bell",20)}</div>
+  <dl class="kv mt"><dt>Cliente</dt><dd>${esc(c.n)}</dd><dt>Ubicación</dt><dd>${esc(e.ubi)}</dd><dt>Refrigerante</dt><dd>${esc(e.ref)}</dd><dt>Último servicio</dt><dd>${fdate(e.ultimo)}</dd></dl></div>
+ ${S.role!=="cliente"?`<div class="mt"><button class="btn pri" onclick="startSrv('${id}')">${ic("check")} Iniciar mantenimiento</button></div>`:""}
+ <div class="sec">Historial · ${h.length} servicios</div>
+ <div class="card list">${h.map(srvItem).join("")||`<div class="empty">Sin servicios</div>`}</div>
+ ${h[0]&&Object.keys(h[0].med).length?`<div class="sec">Tendencia · ${esc(MED[TIPOS[e.tipo].med[0]].l)}</div>${trend(h,TIPOS[e.tipo].med[0])}`:""}`};
+};
+function trend(h,m){
+ const pts=h.slice().reverse().filter(s=>s.med[m]);if(pts.length<2)return"";
+ const vs=pts.map(s=>+s.med[m]),mn=Math.min(...vs),mx=Math.max(...vs),rng=mx-mn||1;
+ const W=320,H=80,x=i=>14+i*(W-28)/(pts.length-1),y=v=>H-16-(v-mn)/rng*(H-36);
+ return `<div class="card pad"><svg viewBox="0 0 ${W} ${H}" width="100%">
+  <polyline fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-linejoin="round" points="${vs.map((v,i)=>x(i)+","+y(v)).join(" ")}"/>
+  ${vs.map((v,i)=>`<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#fff" stroke="var(--teal)" stroke-width="2"/><text x="${x(i)}" y="${y(v)-9}" font-size="10" text-anchor="middle" fill="#334">${v}</text><text x="${x(i)}" y="${H-2}" font-size="9" text-anchor="middle" fill="#889">${fshort(pts[i].fecha)}</text>`).join("")}
+ </svg></div>`;
+}
+
+/* ----- servicio (wizard) ----- */
+function startSrv(id){
+ const e=eqById(id);
+ S.draft={eq:id,step:0,checks:TIPOS[e.tipo].items.map(()=>false),med:{},fotos:[],obs:"",firma:null,firmante:cliById(e.cli).contacto};
+ go("servicio",id);
+}
+const STEPS=["Checklist","Mediciones","Fotos","Firma"];
+SCR.servicio=id=>{
+ const d=S.draft,e=eqById(id),t=TIPOS[e.tipo];let body="";
+ if(d.step===0){
+  const n=d.checks.filter(Boolean).length;
+  body=`<div class="row" style="justify-content:space-between;margin:0 4px 8px"><span class="sec" style="margin:0">Tareas · ${n}/${d.checks.length}</span>
+   <button style="color:var(--teal);font-size:13px;font-weight:600" onclick="S.draft.checks=S.draft.checks.map(()=>true);rerender()">Marcar todo</button></div>
+  <div class="card">${t.items.map((it,i)=>`<button class="chk ${d.checks[i]?"on":""}" onclick="toggleChk(${i},this)"><span class="box">${ic("check",14,3.2)}</span><span>${esc(it)}</span></button>`).join("")}</div>`;
+ }else if(d.step===1){
+  body=`<div class="meds">${t.med.map(m=>`<div class="card med"><label>${MED[m].l}</label><div class="iw">
+    <input inputmode="decimal" placeholder="—" value="${esc(d.med[m]||"")}" oninput="setMed('${m}',this.value)"><span>${MED[m].u}</span></div></div>`).join("")}</div>
+   <div id="dtbox" class="mt">${dtChip()}</div>
+   <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">La app compara con el último servicio y marca valores fuera de rango.</p>`;
+ }else if(d.step===2){
+  body=`<div class="fotos">${d.fotos.map((f,i)=>`<div class="foto"><img src="${f.src}" alt=""><span class="lbl">${esc(f.lbl)}</span><button class="x" onclick="S.draft.fotos.splice(${i},1);rerender()">${ic("x",14,2.6)}</button></div>`).join("")}
+   <label class="foto add">${ic("cam",26)}<div>Tomar foto<br><b>${d.fotos.length%2?"Después":"Antes"}</b></div>
+    <input type="file" accept="image/*" capture="environment" hidden onchange="addFoto(this)"></label></div>
+   <button class="btn sec2 mt" onclick="sampleFoto()">${ic("plus")} Usar foto de ejemplo</button>`;
+ }else{
+  body=`<div class="field"><label>Observaciones</label><textarea class="input" placeholder="Ej.: se recomienda cambiar capacitor…" oninput="S.draft.obs=this.value">${esc(d.obs)}</textarea></div>
+   <div class="field"><label>Nombre de quien recibe</label><input class="input" value="${esc(d.firmante)}" oninput="S.draft.firmante=this.value"></div>
+   <div class="field"><label style="display:flex;justify-content:space-between">Firma del cliente <a style="color:var(--teal);font-weight:600" onclick="clearFirma()">Borrar</a></label>
+   <canvas class="firma" id="firma"></canvas></div>`;
+ }
+ const last=d.step===3;
+ return{t:STEPS[d.step],noTabs:true,h:`
+  <div class="t2" style="margin:0 4px 8px">${esc(e.id)} · ${esc(t.n)} ${esc(e.cap)} · ${esc(cliById(e.cli).n)}</div>
+  <div class="steps">${STEPS.map((_,i)=>`<div class="${i<=d.step?"on":""}"></div>`).join("")}</div>
+  ${body}
+  <div class="btns mt2">${d.step>0?`<button class="btn sec2" onclick="S.draft.step--;render('pop')">Atrás</button>`:""}
+   <button class="btn pri" onclick="${last?"finishSrv()":"S.draft.step++;render('push')"}">${last?ic("doc")+" Generar informe":"Siguiente"}</button></div>`,
+  after(){if(d.step===3)initFirma()}};
+};
+function toggleChk(i,el){S.draft.checks[i]=!S.draft.checks[i];el.classList.toggle("on");const n=S.draft.checks.filter(Boolean).length;el.closest(".content").querySelector(".sec").textContent=`Tareas · ${n}/${S.draft.checks.length}`}
+function setMed(m,v){S.draft.med[m]=v.replace(",",".");const b=$("#dtbox");if(b)b.innerHTML=dtChip()}
+function dtChip(){
+ const m=S.draft.med;let out="";
+ if(m.t_retorno&&m.t_suministro){const dt=Math.round((m.t_retorno-m.t_suministro)*10)/10,ok=dt>=8&&dt<=14;
+  out+=`<div class="card pad row"><div class="ico" style="background:${ok?"var(--okbg)":"var(--warnbg)"};color:${ok?"var(--ok)":"var(--warn)"}">${ic("gauge")}</div>
+   <div class="grow"><div class="t1">ΔT aire: ${dt} °C</div><div class="t2">${ok?"Dentro del rango típico (8 – 14 °C)":"Fuera del rango típico: revisar carga o flujo de aire"}</div></div></div>`}
+ if(m.t_agua_in&&m.t_agua_out){const dt=Math.round((m.t_agua_in-m.t_agua_out)*10)/10,ok=dt>=4&&dt<=7;
+  out+=`<div class="card pad row mt"><div class="ico" style="background:${ok?"var(--okbg)":"var(--warnbg)"};color:${ok?"var(--ok)":"var(--warn)"}">${ic("drop")}</div>
+   <div class="grow"><div class="t1">ΔT agua helada: ${dt} °C</div><div class="t2">${ok?"Dentro del rango típico (4 – 7 °C)":"Fuera del rango típico"}</div></div></div>`}
+ return out;
+}
+function addFoto(inp){
+ const f=inp.files&&inp.files[0];if(!f)return;
+ const img=new Image();img.onload=()=>{const c=document.createElement("canvas"),k=Math.min(1,720/Math.max(img.width,img.height));
+  c.width=img.width*k;c.height=img.height*k;c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+  S.draft.fotos.push({src:c.toDataURL("image/jpeg",.7),lbl:S.draft.fotos.length%2?"Después":"Antes"});URL.revokeObjectURL(img.src);rerender()};
+ img.src=URL.createObjectURL(f);
+}
+function sampleFoto(){
+ const antes=S.draft.fotos.length%2===0,c=document.createElement("canvas");c.width=640;c.height=480;const x=c.getContext("2d");
+ const g=x.createLinearGradient(0,0,640,480);g.addColorStop(0,antes?"#8a7b66":"#cfd8de");g.addColorStop(1,antes?"#4f463a":"#93a4b0");x.fillStyle=g;x.fillRect(0,0,640,480);
+ x.fillStyle=antes?"#3b342b":"#eef3f6";x.fillRect(120,110,400,230);
+ x.strokeStyle=antes?"#2b261f":"#b9c6cf";x.lineWidth=6;for(let i=0;i<22;i++){x.beginPath();x.moveTo(140+i*17,130);x.lineTo(140+i*17,320);x.stroke()}
+ if(antes){x.fillStyle="rgba(90,80,60,.6)";for(let i=0;i<90;i++){x.beginPath();x.arc(140+Math.random()*360,130+Math.random()*190,3+Math.random()*7,0,7);x.fill()}}
+ x.fillStyle="rgba(0,0,0,.5)";x.fillRect(0,420,640,60);x.fillStyle="#fff";x.font="bold 26px sans-serif";x.fillText((antes?"ANTES":"DESPUÉS")+" · Serpentín evaporador (ejemplo)",20,460);
+ S.draft.fotos.push({src:c.toDataURL("image/jpeg",.7),lbl:antes?"Antes":"Después"});rerender();
+}
+function initFirma(){
+ const c=$("#firma"),r=c.getBoundingClientRect(),dpr=window.devicePixelRatio||1;c.width=r.width*dpr;c.height=r.height*dpr;
+ const x=c.getContext("2d");x.scale(dpr,dpr);x.lineWidth=2.4;x.lineCap="round";x.lineJoin="round";x.strokeStyle="#0F2A44";
+ if(S.draft.firma){const im=new Image();im.onload=()=>x.drawImage(im,0,0,r.width,r.height);im.src=S.draft.firma}
+ else{x.fillStyle="#B5C0C8";x.font="14px sans-serif";x.textAlign="center";x.fillText("Firme aquí con el dedo o el mouse",r.width/2,r.height/2+5)}
+ let d=false,first=!S.draft.firma;const p=e=>{const b=c.getBoundingClientRect();return{x:e.clientX-b.left,y:e.clientY-b.top}};
+ c.onpointerdown=e=>{if(first){x.clearRect(0,0,r.width,r.height);first=false}d=true;c.setPointerCapture(e.pointerId);const q=p(e);x.beginPath();x.moveTo(q.x,q.y)};
+ c.onpointermove=e=>{if(!d)return;const q=p(e);x.lineTo(q.x,q.y);x.stroke()};
+ c.onpointerup=c.onpointercancel=()=>{if(d){d=false;S.draft.firma=c.toDataURL("image/png")}};
+}
+function clearFirma(){S.draft.firma=null;rerender()}
+function finishSrv(){
+ const d=S.draft;
+ if(!d.firma){toast("Falta la firma del cliente");return}
+ const n=Math.max(...DB.servicios.map(s=>+s.id.slice(-4)))+1;
+ const now=new Date();
+ const s={id:"INF-2026-"+String(n).padStart(4,"0"),eq:d.eq,fecha:iso(today()),hora:now.toTimeString().slice(0,5),tec:"T1",tipo:"Preventivo",
+  checks:d.checks,med:d.med,fotos:d.fotos,firma:d.firma,firmante:d.firmante,obs:d.obs||"Sin observaciones.",sync:DB.online};
+ DB.servicios.push(s);eqById(d.eq).ultimo=iso(today());
+ DB.agenda.forEach(a=>{if(a.eq===d.eq)a.estado="hecho"});
+ save();S.draft=null;
+ S.stack=[S.stack[0],{n:"informe",a:s.id}];render("push");
+ toast(DB.online?"Informe generado y enviado al cliente":"Guardado sin conexión: se enviará al recuperar señal");
+}
+function toggleNet(){
+ DB.online=!DB.online;
+ if(DB.online){const p=DB.servicios.filter(s=>!s.sync);p.forEach(s=>s.sync=true);toast(p.length?`${p.length} informe(s) sincronizado(s) y enviado(s)`:"Conexión restablecida")}
+ else toast("Modo sin conexión: puedes seguir trabajando");
+ save();rerender();
+}
+
+/* ----- informe ----- */
+function reportHTML(s){
+ const e=eqById(s.eq),t=TIPOS[e.tipo],c=cliById(e.cli),tec=tecById(s.tec);
+ const meds=Object.keys(s.med).filter(k=>s.med[k]!=="");
+ const prev=srvOf(e.id).filter(x=>x.fecha<s.fecha||(x.fecha===s.fecha&&x.id<s.id))[0];
+ return `<div class="rep">
+  <div class="top"><div><div class="logo"><i></i>${esc(DB.empresa.n)}</div><div style="color:#778;margin-top:3px">RUC ${esc(DB.empresa.ruc)}</div></div>
+   <div style="text-align:right"><h3>Informe de mantenimiento ${esc(s.tipo.toLowerCase())}</h3><div><b>${esc(s.id)}</b> · ${fdate(s.fecha)} ${esc(s.hora||"")}</div></div></div>
+  <div class="g2"><table><tr><th colspan="2">Cliente</th></tr><tr><td>Razón social</td><td>${esc(c.n)}</td></tr><tr><td>Dirección</td><td>${esc(c.dir)}</td></tr><tr><td>Contacto</td><td>${esc(c.contacto)}</td></tr></table>
+   <table><tr><th colspan="2">Equipo ${esc(e.id)}</th></tr><tr><td>Tipo</td><td>${esc(t.n)} ${esc(e.cap)}</td></tr><tr><td>Marca / modelo</td><td>${esc(e.marca)} ${esc(e.modelo)}</td></tr><tr><td>Ubicación</td><td>${esc(e.ubi)}</td></tr><tr><td>Refrigerante</td><td>${esc(e.ref)}</td></tr></table></div>
+  <h4>Actividades realizadas</h4><table>${t.items.map((it,i)=>`<tr><td>${esc(it)}</td><td style="width:70px">${s.checks[i]?'<span class="okc">✓ Hecho</span>':'<span class="badc">✗ No</span>'}</td></tr>`).join("")}</table>
+  ${meds.length?`<h4>Mediciones</h4><table><tr><th>Parámetro</th><th>Actual</th><th>Anterior</th></tr>${meds.map(k=>`<tr><td>${MED[k].l}</td><td><b>${esc(s.med[k])} ${MED[k].u}</b></td><td>${prev&&prev.med[k]?esc(prev.med[k])+" "+MED[k].u:"—"}</td></tr>`).join("")}</table>`:""}
+  ${s.fotos.length?`<h4>Registro fotográfico</h4><div class="ph">${s.fotos.map(f=>`<figure style="margin:0"><img src="${f.src}" alt=""><figcaption>${esc(f.lbl)}</figcaption></figure>`).join("")}</div>`:""}
+  <h4>Observaciones</h4><div>${esc(s.obs)}</div>
+  <div class="sign"><div>${tec?esc(tec.n):""}<br>Técnico responsable</div><div>${s.firma?`<img src="${s.firma}" alt="">`:`<i style="color:#9aa">Firmado digitalmente</i><br>`}${esc(s.firmante)}<br>Recibido por el cliente</div></div>
+  <div class="foot"><div>Próximo mantenimiento preventivo: <b>${fdate(addMonths(new Date(s.fecha+"T00:00"),e.freq))}</b><br>Escanee el QR para ver el historial completo del equipo.<br>Generado con MantenQR</div>${qrSvg("MQR:"+e.id)}</div></div>`;
+}
+SCR.informe=id=>{
+ const s=srvById(id);
+ return{t:s.id,h:`
+  ${!s.sync?`<div class="card pad row" style="background:var(--warnbg);margin-bottom:12px">${ic("off")}<div class="grow" style="font-size:13px">Guardado en el teléfono. Se enviará al cliente cuando haya señal.</div></div>`:""}
+  <div class="rep-wrap">${reportHTML(s)}</div>
+  <div class="btns mt"><button class="btn pri" onclick="printRep('${id}')">${ic("dl")} Descargar PDF</button>
+   <button class="btn sec2" onclick="shareRep('${id}')">${ic("share")} Compartir</button></div>`};
+};
+function printRep(id){$("#print-area").innerHTML=reportHTML(srvById(id));setTimeout(()=>window.print(),50)}
+function printLabel(id){$("#print-area").innerHTML=labelHTML(eqById(id));setTimeout(()=>window.print(),50)}
+async function shareRep(id){
+ const s=srvById(id),e=eqById(s.eq),txt=`Informe ${s.id} · ${TIPOS[e.tipo].n} ${e.cap} (${e.id}) · ${cliById(e.cli).n} · ${fdate(s.fecha)}`;
+ if(navigator.share){try{await navigator.share({title:s.id,text:txt})}catch(err){}}
+ else{try{await navigator.clipboard.writeText(txt);toast("Resumen copiado: pégalo en WhatsApp o correo")}catch(err){toast(txt)}}
+}
+
+SCR.historial=()=>{
+ const l=DB.servicios.slice().sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id.localeCompare(a.id)).slice(0,25);
+ return{t:"Informes",h:`<div class="card list">${l.map(srvItem).join("")}</div>`};
+};
+
+/* ----- admin ----- */
+SCR.panel=()=>{
+ const T=today(),mes=iso(T).slice(0,7);
+ const delMes=DB.servicios.filter(s=>s.fecha.startsWith(mes)).length;
+ const est=DB.equipos.map(estado),venc=est.filter(x=>x.k==="bad").length,prox=est.filter(x=>x.k==="warn").length;
+ const cumpl=Math.round(100*(DB.equipos.length-venc)/DB.equipos.length);
+ const weeks=[...Array(6)].map((_,i)=>{const a=addDays(T,-7*(5-i)-6),b=addDays(T,-7*(5-i));return{l:fshort(b),n:DB.servicios.filter(s=>{const d=new Date(s.fecha+"T00:00");return d>=a&&d<=b}).length}});
+ const mx=Math.max(1,...weeks.map(w=>w.n));
+ const urg=DB.equipos.filter(e=>estado(e).k!=="ok").sort((a,b)=>estado(a).d-estado(b).d);
+ return{t:"Panel",right:`<button class="iconbtn" onclick="toast('3 alertas nuevas')">${ic("bell",20)}</button>`,h:`
+ <div class="hero"><div class="sm">${esc(DB.empresa.n)}</div><div class="big">${cumpl}% de cumplimiento</div><div class="sm">de mantenimientos preventivos a la fecha</div></div>
+ <div class="kpis mt">
+  <div class="card kpi"><div class="n">${delMes}</div><div class="l">Informes este mes</div></div>
+  <div class="card kpi"><div class="n" style="color:var(--bad)">${venc}</div><div class="l">Preventivos vencidos</div></div>
+  <div class="card kpi"><div class="n" style="color:var(--warn)">${prox}</div><div class="l">Vencen en 14 días</div></div>
+  <div class="card kpi"><div class="n">${DB.equipos.length}</div><div class="l">Equipos en ${DB.clientes.length} clientes</div></div></div>
+ <div class="sec">Informes por semana</div>
+ <div class="card pad"><div class="bars">${weeks.map(w=>`<div><span style="font-weight:650;color:var(--ink)">${w.n}</span><b style="height:${w.n/mx*62+3}px"></b>${w.l}</div>`).join("")}</div></div>
+ <div class="sec">Requieren atención</div>
+ <div class="card list">${urg.map(e=>eqItem(e)).join("")||`<div class="empty">Todo al día</div>`}</div>
+ <div class="sec">Técnicos hoy</div>
+ <div class="card list">${DB.tecnicos.map((t,i)=>`<div class="item"><div class="ico" style="border-radius:50%">${esc(t.n.split(" ").map(x=>x[0]).join(""))}</div>
+  <div class="grow"><div class="t1">${esc(t.n)}</div><div class="t2">${i===0?`${DB.agenda.filter(a=>a.estado==="hecho").length}/${DB.agenda.length} servicios · ${esc(cliById("C1").n)}`:i===1?"2/3 servicios · Centro Comercial Demo":"Sin asignaciones"}</div></div>
+  <span class="pill ${i<2?"ok":"info"}">${i<2?"En ruta":"Libre"}</span></div>`).join("")}</div>`};
+};
+SCR.agenda=()=>{
+ const T=today(),days=[];
+ for(let i=0;i<21;i++){const d=addDays(T,i);const eqs=DB.equipos.filter(e=>{const p=estado(e).prox;return i===0?p<=d:iso(p)===iso(d)});if(eqs.length)days.push({d,eqs})}
+ return{t:"Agenda de preventivos",h:days.map(({d,eqs},i)=>`<div class="sec">${i===0&&iso(d)===iso(T)?"Hoy y vencidos":fdate(d,{weekday:"long",day:"numeric",month:"long"})}</div>
+  <div class="card list">${eqs.map(e=>`<div class="item"><div class="dot" style="background:${color[estado(e).k]}"></div>
+   <div class="grow" onclick="go('equipo','${e.id}')" style="cursor:pointer"><div class="t1">${esc(e.id)} · ${esc(TIPOS[e.tipo].n)} ${esc(e.cap)}</div><div class="t2">${esc(cliById(e.cli).n)}</div></div>
+   <button class="pill info" onclick="assign('${e.id}')">Asignar</button></div>`).join("")}</div>`).join("")||`<div class="empty">Sin preventivos en las próximas 3 semanas</div>`};
+};
+function assign(id){
+ openSheet(`<h3 style="margin:0 0 4px">Asignar ${esc(id)}</h3><div class="t2" style="margin-bottom:12px">${esc(cliById(eqById(id).cli).n)}</div>
+ <div class="card list">${DB.tecnicos.map(t=>`<button class="item" onclick="closeSheet();toast('Asignado a ${esc(t.n)}. Se le notificó por la app.')"><div class="ico" style="border-radius:50%">${esc(t.n.split(" ").map(x=>x[0]).join(""))}</div><div class="grow"><div class="t1">${esc(t.n)}</div></div>${ic("chev",18)}</button>`).join("")}</div>`);
+}
+SCR.mas=()=>({t:"Más",h:`
+ <div class="card list">
+  ${[["Nuevo equipo","Registrar y generar su etiqueta QR","plus","go('nuevo')"],["Clientes",`${DB.clientes.length} clientes`,"bldg","go('clientes')"],["Técnicos",`${DB.tecnicos.length} técnicos`,"team","go('tecnicos')"],
+    ["Plantillas de checklist",`${Object.keys(TIPOS).length} tipos de equipo`,"check","go('plantillas')"],["Plan y facturación","Plan Profesional · S/ 229 + IGV al mes","card","go('plan')"],["Cambiar de rol","Técnico, administrador o cliente","swap","logout()"]].concat(canInstall()?[["Instalar la app","Ícono en la pantalla de inicio, sin barra del navegador","dl","installApp()"]]:[])
+   .map(([a,b,i,f])=>`<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev",18)}</span></button>`).join("")}
+ </div>`});
+SCR.clientes=()=>({t:"Clientes",h:`<div class="card list">${DB.clientes.map(c=>`<button class="item" onclick="S.cli='${c.id}';S.filter='';go('equipos')"><div class="ico">${ic("bldg")}</div>
+  <div class="grow"><div class="t1">${esc(c.n)}</div><div class="t2">${DB.equipos.filter(e=>e.cli===c.id).length} equipos · ${esc(c.contacto)}</div></div><span class="chev">${ic("chev",18)}</span></button>`).join("")}</div>`});
+SCR.tecnicos=()=>({t:"Técnicos",h:`<div class="card list">${DB.tecnicos.map(t=>`<div class="item"><div class="ico" style="border-radius:50%">${esc(t.n.split(" ").map(x=>x[0]).join(""))}</div>
+  <div class="grow"><div class="t1">${esc(t.n)}</div><div class="t2">${DB.servicios.filter(s=>s.tec===t.id).length} informes registrados</div></div></div>`).join("")}</div>
+  <button class="btn sec2 mt" onclick="toast('En la versión real se envía una invitación por correo o WhatsApp')">${ic("plus")} Invitar técnico</button>`});
+SCR.plantillas=()=>({t:"Plantillas",h:Object.values(TIPOS).map(t=>`<div class="sec">${esc(t.n)}</div><div class="card pad" style="font-size:14px;line-height:1.7">
+  ${t.items.map(i=>"• "+esc(i)).join("<br>")}<div class="t2" style="margin-top:6px;white-space:normal">Mediciones: ${t.med.map(m=>MED[m].l).join(", ")}</div></div>`).join("")});
+SCR.plan=()=>({t:"Plan y facturación",h:`
+ <div class="hero"><div class="sm">Plan actual</div><div class="big">Profesional</div><div class="sm">S/ 229 + IGV al mes · hasta 10 usuarios y 1 000 equipos</div></div>
+ <div class="card pad mt"><dl class="kv"><dt>Usuarios</dt><dd>${DB.tecnicos.length+1} de 10</dd><dt>Equipos</dt><dd>${DB.equipos.length} de 1 000</dd><dt>Próximo cobro</dt><dd>${fdate(addDays(today(),12))}</dd><dt>Medio de pago</dt><dd>Visa •••• 4242 (demo)</dd></dl></div>
+ <div class="sec">Otros planes</div>
+ <div class="card list"><div class="item"><div class="grow"><div class="t1">Básico · S/ 99</div><div class="t2">3 usuarios, 150 equipos</div></div></div>
+  <div class="item"><div class="grow"><div class="t1">Corporativo · desde S/ 449</div><div class="t2">Ilimitado, indicadores e integraciones</div></div></div></div>`});
+
+SCR.nuevo=()=>({t:"Nuevo equipo",h:`
+ <div class="field"><label>Tipo de equipo</label><select class="input" id="n_tipo">${Object.entries(TIPOS).map(([k,t])=>`<option value="${k}">${esc(t.n)}</option>`).join("")}</select></div>
+ <div class="field"><label>Cliente</label><select class="input" id="n_cli">${DB.clientes.map(c=>`<option value="${c.id}">${esc(c.n)}</option>`).join("")}</select></div>
+ <div class="btns"><div class="field" style="flex:1"><label>Marca</label><input class="input" id="n_marca" placeholder="Midea"></div><div class="field" style="flex:1"><label>Modelo</label><input class="input" id="n_mod" placeholder="MSAFB-18"></div></div>
+ <div class="btns"><div class="field" style="flex:1"><label>Capacidad</label><input class="input" id="n_cap" placeholder="18 000 BTU"></div><div class="field" style="flex:1"><label>Refrigerante</label><input class="input" id="n_ref" placeholder="R-410A"></div></div>
+ <div class="field"><label>Ubicación</label><input class="input" id="n_ubi" placeholder="Piso 3 · Sala de reuniones"></div>
+ <div class="field"><label>Frecuencia de preventivo</label><select class="input" id="n_freq"><option value="1">Mensual</option><option value="3" selected>Trimestral</option><option value="6">Semestral</option><option value="12">Anual</option></select></div>
+ <button class="btn pri mt" onclick="saveEq()">${ic("qr")} Guardar y generar QR</button>
+ <p style="font-size:12.5px;color:var(--muted);text-align:center">En la versión real también se puede importar una lista desde Excel.</p>`});
+function saveEq(){
+ const v=k=>$("#n_"+k).value.trim();
+ const n=Math.max(...DB.equipos.map(e=>+e.id.slice(3)))+1,id="EQ-"+String(n).padStart(4,"0");
+ DB.equipos.push({id,tipo:v("tipo"),marca:v("marca")||"Sin marca",modelo:v("mod")||"—",cap:v("cap")||"—",ref:v("ref")||"—",cli:v("cli"),ubi:v("ubi")||"Sin ubicación",freq:+v("freq"),ultimo:iso(today())});
+ save();S.stack.pop();go("etiqueta",id);toast("Equipo "+id+" creado");
+}
+function labelHTML(e){
+ return `<div class="label"><div style="font-size:11px;font-weight:700;color:var(--teal);letter-spacing:.08em">${esc(DB.empresa.n.toUpperCase())}</div>
+  <div class="q">${qrSvg("MQR:"+e.id)}</div><div class="code">${esc(e.id)}</div>
+  <small>${esc(TIPOS[e.tipo].n)} ${esc(e.cap)} · ${esc(e.ubi)}</small><small style="margin-top:6px">Escanee para ver el historial de mantenimiento</small></div>`;
+}
+SCR.etiqueta=id=>{const e=eqById(id);return{t:"Etiqueta QR",h:`
+ <div class="mt">${labelHTML(e)}</div>
+ <p style="font-size:13px;color:var(--muted);text-align:center;margin:16px 10px">Imprime la etiqueta en vinilo laminado y pégala en el equipo. Al escanearla se abre su ficha e historial.</p>
+ <div class="btns"><button class="btn pri" onclick="printLabel('${id}')">${ic("dl")} Imprimir / PDF</button><button class="btn sec2" onclick="go('equipo','${id}')">Ver ficha</button></div>`}};
+
+/* ----- cliente ----- */
+const CLI="C1";
+SCR.c_equipos=()=>{
+ const l=DB.equipos.filter(e=>e.cli===CLI),venc=l.filter(e=>estado(e).k==="bad").length;
+ return{t:"Mis equipos",h:`
+ <div class="hero"><div class="sm">${esc(cliById(CLI).n)}</div><div class="big">${l.length} equipos</div><div class="sm">${venc?`${venc} con mantenimiento vencido`:"Todos al día"} · atendidos por ${esc(DB.empresa.n)}</div></div>
+ <div class="sec">Equipos</div><div class="card list">${l.map(e=>eqItem(e)).join("")}</div>`};
+};
+SCR.c_informes=()=>{
+ const ids=DB.equipos.filter(e=>e.cli===CLI).map(e=>e.id);
+ const l=DB.servicios.filter(s=>ids.includes(s.eq)).sort((a,b)=>b.fecha.localeCompare(a.fecha)||b.id.localeCompare(a.id));
+ return{t:"Informes",h:`<div class="card list">${l.map(srvItem).join("")}</div>`};
+};
+SCR.perfil=()=>{
+ const n=S.role==="tecnico"?"Luis Ramírez":cliById(CLI).contacto,r=S.role==="tecnico"?"Técnico · "+DB.empresa.n:"Cliente · "+cliById(CLI).n;
+ return{t:"Perfil",h:`
+ <div class="card pad row"><div class="ico" style="width:56px;height:56px;border-radius:50%;font-size:20px;font-weight:700">${esc(n.split(" ").slice(-2).map(x=>x[0]).join(""))}</div>
+  <div class="grow"><div class="t1" style="font-size:17px">${esc(n)}</div><div class="t2">${esc(r)}</div></div></div>
+ <div class="card list mt">
+  <button class="item" onclick="logout()"><div class="ico">${ic("swap")}</div><div class="grow"><div class="t1">Cambiar de rol</div><div class="t2">Ver la app como técnico, administrador o cliente</div></div></button>
+  ${installItem()}
+  <button class="item" onclick="resetDemo()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("refresh")}</div><div class="grow"><div class="t1">Reiniciar datos de demo</div><div class="t2">Borra los informes creados en esta prueba</div></div></button>
+ </div>`};
+};
+
+/* ================= hoja inferior y avisos ================= */
+function openSheet(html){$("#sheet").innerHTML='<div class="grab"></div>'+html;$("#sheet").classList.add("on");$("#sheetbg").classList.add("on");$("#sheetbg").style.pointerEvents="auto"}
+function closeSheet(){$("#sheet").classList.remove("on");$("#sheetbg").classList.remove("on");$("#sheetbg").style.pointerEvents="none"}
+let tt;function toast(m){const t=$("#toast");t.textContent=m;t.classList.add("on");clearTimeout(tt);tt=setTimeout(()=>t.classList.remove("on"),2600)}
+function resetDemo(){localStorage.removeItem(KEY);DB=seed();S.draft=null;S.filter="";S.cli="all";if(S.role)login(S.role);else render();toast("Datos de demo reiniciados")}
+
+/* ================= instalación (PWA) ================= */
+let deferredPrompt=null;
+const isStandalone=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+const isIOS=/iphone|ipad|ipod/i.test(navigator.userAgent);
+const canInstall=()=>!isStandalone()&&(!!deferredPrompt||isIOS);
+function installBanner(){
+ if(!canInstall())return"";
+ return `<button class="install" onclick="installApp()"><img src="icons/icon-192.png" alt=""><div class="grow"><div class="t1">Instalar MantenQR</div>
+  <div class="t2" style="color:#CFE7E3;white-space:normal">Ícono en tu pantalla de inicio y funciona sin internet</div></div>${ic("dl",20)}</button>`;
+}
+function installItem(){
+ if(!canInstall())return"";
+ return `<button class="item" onclick="installApp()"><div class="ico">${ic("dl")}</div><div class="grow"><div class="t1">Instalar la app</div><div class="t2">Ícono en la pantalla de inicio, sin barra del navegador</div></div></button>`;
+}
+async function installApp(){
+ if(deferredPrompt){
+  deferredPrompt.prompt();
+  const r=await deferredPrompt.userChoice.catch(()=>({}));
+  deferredPrompt=null;refreshInstallUI();
+  if(r.outcome==="accepted")toast("Instalando MantenQR…");
+ }else if(isIOS){
+  openSheet(`<h3 style="margin:0 0 10px">Instalar en iPhone</h3><p style="font-size:14px;line-height:1.6;margin:0">1. Toca el botón <b>Compartir</b> de Safari.<br>2. Elige <b>Agregar a pantalla de inicio</b>.<br>3. Toca <b>Agregar</b>.</p>`);
+ }else{
+  openSheet(`<h3 style="margin:0 0 10px">Instalar la app</h3><p style="font-size:14px;line-height:1.6;margin:0">En Chrome, abre el menú <b>⋮</b> y elige <b>Instalar app</b> o <b>Agregar a pantalla principal</b>.</p>`);
+ }
+}
+function refreshInstallUI(){
+ const a=$("#aside-install");if(a)a.innerHTML=canInstall()&&deferredPrompt?`<button onclick="installApp()">⬇ Instalar en este PC</button>`:"";
+ const cur=S.stack[S.stack.length-1];
+ if(!S.role||(cur&&["perfil","mas"].includes(cur.n)))rerender();
+}
+window.addEventListener("beforeinstallprompt",e=>{e.preventDefault();deferredPrompt=e;refreshInstallUI()});
+window.addEventListener("appinstalled",()=>{deferredPrompt=null;refreshInstallUI();toast("MantenQR instalada")});
+if("serviceWorker" in navigator&&location.protocol.startsWith("http")){
+ window.addEventListener("load",()=>navigator.serviceWorker.register("sw.js").catch(()=>{}));
+}
+
+$("#sheetbg").style.pointerEvents="none";
+render();
+</script>
+</body>
+</html>
