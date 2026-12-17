@@ -9,7 +9,7 @@ registra mediciones y fotos, el cliente firma y el informe queda disponible al i
 ## Qué hace
 | Rol | Funciones |
 | --- | --- |
-| **Administrador** | Crea la empresa; clientes con código de acceso al portal; equipos (uno a uno o **importados desde Excel**); etiquetas QR en hoja A4; agenda de preventivos y visitas asignadas a técnicos; panel con **indicadores con semáforo** (disponibilidad, preventivo al día, índice de correctivo, reparaciones con retraso); **reparaciones externas** con taller, fecha estimada de retorno y costo; exportar informes a Excel; invitar técnicos con un código. |
+| **Administrador** | Crea la empresa; clientes con código de acceso al portal; equipos (uno a uno o **importados desde Excel**); etiquetas QR en hoja A4; agenda de preventivos y visitas asignadas a técnicos; panel con **indicadores con semáforo** (disponibilidad, preventivo al día, índice de correctivo, reparaciones con retraso); **reparaciones externas** con taller, fecha estimada de retorno, costo e **inspección al recibir** (apto / no apto); **códigos por familia** (SPL-0001, CHL-0001…) con recodificación de los existentes; exportar informes a Excel; invitar técnicos con un código. |
 | **Técnico** | Agenda del día; escanear QR (cámara de la app o la del teléfono); checklist por tipo de equipo, mediciones con ΔT automático, fotos con fecha y hora, firma del cliente; indica si el equipo queda operativo o con falla; **funciona sin señal** y envía solo al reconectar. |
 | **Cliente** | Ve solo sus equipos, su estado de mantenimiento (y si están en un taller externo) e informes con fotos y firma (solo lectura). |
 

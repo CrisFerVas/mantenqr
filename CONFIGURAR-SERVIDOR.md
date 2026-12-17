@@ -14,7 +14,10 @@ Para los pilotos hace falta un proyecto de Supabase (gratis para empezar). Son 4
    (en GitHub: botón **Raw** → seleccionar todo → copiar), pégalo y pulsa **Run**.
 3. Debe decir *Success. No rows returned*.
 4. Repite los pasos 1 a 3 con [`supabase/migrations/20261218000000_reparaciones_indicadores.sql`](supabase/migrations/20261218000000_reparaciones_indicadores.sql)
-   (condición de los equipos y reparaciones externas). Siempre en orden: primero el esquema inicial, luego este.
+   (condición de los equipos y reparaciones externas).
+5. Repite con [`supabase/migrations/20261219000000_inspeccion_codificacion.sql`](supabase/migrations/20261219000000_inspeccion_codificacion.sql)
+   (inspección al recibir del taller y codificación por familias).
+   Siempre en orden de fecha (el número al inicio del nombre) y cada archivo una sola vez.
 
 ## 3. Ajustar el acceso
 1. **Authentication → Sign In / Providers → Email**: desactiva **Confirm email** y guarda.

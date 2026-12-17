@@ -205,20 +205,57 @@ try {
   await A.p.evaluate(() => refresh(true));
   assert.equal(await A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'BP-01').condicion), 'reparacion'); // lo confirma el servidor
   await shot(A.p, '18-en-taller.png');
-  await A.p.getByRole('button', { name: /Ya volvió/ }).click();
+  const bp = () => A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'BP-01').condicion);
+  await A.p.getByRole('button', { name: /Recibir/ }).click();
+  await A.p.locator('#t_chk .chk').first().click();
+  await A.p.locator('#sheet').getByRole('button', { name: /No apto/ }).click();
+  await A.p.waitForSelector('text=Anota qué encontraste');
+  await A.p.fill('#t_not', 'La válvula sigue goteando');
+  await shot(A.p, '19-inspeccion.png');
+  await A.p.locator('#sheet').getByRole('button', { name: /No apto/ }).click();
+  await A.p.waitForSelector('text=Equipo con falla');
+  await A.p.evaluate(() => refresh(true));
+  assert.equal(await bp(), 'falla'); // el servidor también lo deja con falla
+  await A.p.getByRole('button', { name: /Enviar a taller/ }).click();
+  await A.p.fill('#r_prov', 'Taller Prueba SAC');
+  await A.p.fill('#r_mot', 'Garantía');
+  await A.p.locator('#sheet').getByRole('button', { name: /Guardar/ }).click();
+  await A.p.waitForSelector('text=En taller externo');
+  await A.p.getByRole('button', { name: /Recibir/ }).click();
   await A.p.fill('#t_cos', '250');
-  await A.p.locator('#sheet').getByRole('button', { name: /volvió operativo/ }).click();
+  await A.p.locator('#t_chk .chk').first().click();
+  await A.p.locator('#sheet').getByRole('button', { name: /^.*Apto$/ }).last().click();
+  await A.p.waitForSelector('#sheet >> text=Hay puntos de la inspección sin marcar');
+  await A.p.locator('#sheet').getByRole('button', { name: 'Sí, está apto' }).click();
   await A.p.waitForSelector('text=Reparaciones externas');
+  await A.p.waitForSelector('.pill.bad:has-text("No apto")');
   await A.p.evaluate(() => refresh(true));
   assert.equal(await A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'BP-01').condicion), 'operativo');
   assert.equal((await ind()).disp, '100%|ok');
   assert.match((await ind()).rep, /^0\|ok/);
-  paso('indicadores con semáforo; el equipo con falla se envía a taller y vuelve operativo (disponibilidad 75 % → 100 %)');
+  paso('indicadores con semáforo; taller externo; inspección al recibir: «no apto» → reenvío por garantía → «apto» (disponibilidad 75 % → 100 %)');
 
   // enlace directo de un equipo (lo que abre el QR con la cámara normal)
   await A.p.goto(BASE + '#/e/' + eqId);
   await A.p.waitForSelector('.hdr h2:has-text("EQ-0001")');
   paso('el enlace del QR abre directamente la ficha del equipo');
+
+  // ---------- codificación por familias ----------
+  await A.p.evaluate(() => { S.stack = [{ n: 'mas' }]; render('tab'); });
+  await A.p.getByText('Codificación de equipos').click();
+  await A.p.getByRole('button', { name: /Usar prefijos sugeridos/ }).click();
+  await A.p.waitForSelector('text=Siguiente: SPL-0001');
+  await A.p.getByRole('button', { name: /^.*Guardar$/ }).click();
+  await A.p.waitForSelector('text=no siguen los prefijos actuales');
+  await shot(A.p, '20-codificacion.png');
+  await A.p.getByRole('button', { name: /Recodificar/ }).click();
+  await A.p.locator('#sheet').getByRole('button', { name: 'Recodificar' }).click();
+  await A.p.waitForSelector('text=equipos recodificados');
+  const codigos = await A.p.evaluate(() => DB.equipos.map((e) => e.codigo).sort());
+  assert.deepEqual(codigos, ['BP-01', 'CHL-0001', 'SPL-0001', 'SPL-0002']);
+  await A.p.goto(BASE + '#/e/' + eqId); // la etiqueta ya pegada sigue abriendo el mismo equipo
+  await A.p.waitForSelector('.hdr h2:has-text("SPL-0001")');
+  paso(`codificación por familias: recodifica a ${codigos.join(', ')} sin tocar los códigos propios; el QR pegado sigue funcionando`);
 
   // demo sigue funcionando
   const D = await browser.newPage();

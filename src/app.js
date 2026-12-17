@@ -119,6 +119,7 @@ const cond = (e) => COND[(e && e.condicion) || "operativo"] || COND.operativo;
 const repAbierta = (eqId) => (DB.reparaciones || []).find((r) => r.equipo_id === eqId && !r.retornado);
 const repOf = (eqId) => (DB.reparaciones || []).filter((r) => r.equipo_id === eqId).sort((a, b) => b.enviado.localeCompare(a.enviado));
 function repEstado(r) {
+  if (r.retornado && r.apto === false) return { k: "bad", t: "No apto" };
   if (r.retornado) return { k: "ok", t: `Devuelto ${fshort(r.retornado)}` };
   const d = Math.round((parseISO(r.retorno_estimado) - today()) / DAY);
   if (d < 0) return { k: "bad", t: `Retraso de ${-d} d`, d };
@@ -127,7 +128,16 @@ function repEstado(r) {
 function recalcCond(eqId) {
   const e = eqById(eqId); if (!e) return;
   if (repAbierta(eqId)) e.condicion = "reparacion";
-  else if (e.condicion === "reparacion") e.condicion = "operativo";
+  else if (e.condicion === "reparacion") { const u = repOf(eqId).filter((r) => r.retornado).sort((a, b) => b.retornado.localeCompare(a.retornado))[0]; e.condicion = u && u.apto === false ? "falla" : "operativo"; }
+}
+/* Codificación por familias: prefijo por tipo de equipo (sin prefijo = EQ) */
+const PREF_SUG = { split: "SPL", vrf: "VRF", cassette: "CAS", chiller: "CHL", fancoil: "FCU", extractor: "EXT" };
+const AUTO_RE = /^[A-Z][A-Z0-9]*(-[A-Z0-9]+)?-\d{4,}$/;
+const prefijo = (tipo) => (((DB.empresa || {}).prefijos || {})[tipo] || "EQ").toUpperCase();
+function nextCodigo(tipo, usados) {
+  const p = prefijo(tipo), re = new RegExp("^" + p.replace(/-/g, "\\-") + "-(\\d{4,})$");
+  const codes = usados || DB.equipos.map((e) => String(e.codigo));
+  return p + "-" + pad(Math.max(0, ...codes.map((c) => +((c.match(re) || [])[1] || 0))) + 1);
 }
 const color = { ok: "var(--ok)", warn: "var(--warn)", bad: "var(--bad)", info: "var(--navy2)" };
 const bgcolor = { ok: "var(--okbg)", warn: "var(--warnbg)", bad: "var(--badbg)", info: "#E6EEF6" };
@@ -217,7 +227,7 @@ async function save(table, row) {
   let saved;
   if (S.mode === "demo") {
     saved = { ...(exists ? DB[table].find((x) => x.id === row.id) : {}), ...row, id: row.id || "d" + uuid().slice(0, 8), empresa_id: "demo" };
-    if (table === "equipos" && !saved.codigo) saved.codigo = "EQ-" + pad(Math.max(0, ...DB.equipos.map((e) => +String(e.codigo).replace(/\D/g, "") || 0)) + 1);
+    if (table === "equipos" && !saved.codigo) saved.codigo = nextCodigo(saved.tipo);
     if (table === "clientes" && !saved.codigo_portal) saved.codigo_portal = uuid().replace(/-/g, "").slice(0, 8).toUpperCase();
   } else {
     needOnline();
@@ -320,7 +330,7 @@ async function loadCloud() {
   else { S.role = null; return false; }
   const since = iso(addDays(today(), -90));
   const q = [
-    sb.from("empresas").select("id,nombre,ruc,telefono,email,plan"),
+    sb.from("empresas").select("id,nombre,ruc,telefono,email,plan,prefijos"),
     sb.from("clientes").select("*").order("nombre"),
     sb.from("equipos").select("*").order("codigo"),
     sb.from("servicios").select(SRV_COLS).order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(3000),
@@ -689,7 +699,7 @@ function condCard(e) {
     return `<div class="card pad mt" style="border:1.5px solid ${color[re.k]};box-shadow:none">
      <div class="row" style="justify-content:space-between"><b style="color:${color.warn}">En taller externo</b><span class="pill ${re.k}">${re.t}</span></div>
      <div class="t2" style="margin-top:4px">${esc(r.proveedor)}${r.motivo ? " · " + esc(r.motivo) : ""}<br>Enviado ${fdate(r.enviado)} · retorno estimado ${fdate(r.retorno_estimado)}</div>
-     ${adm ? `<div class="btns mt"><button class="btn sec2" onclick="repForm('${e.id}','${r.id}')">${ic("edit")} Editar</button><button class="btn pri" onclick="retornoForm('${r.id}')">${ic("check")} Ya volvió</button></div>` : ""}</div>`; }
+     ${adm ? `<div class="btns mt"><button class="btn sec2" onclick="repForm('${e.id}','${r.id}')">${ic("edit")} Editar</button><button class="btn pri" onclick="retornoForm('${r.id}')">${ic("check")} Recibir</button></div>` : ""}</div>`; }
   if (e.condicion === "falla") return `<div class="card pad mt" style="border:1.5px solid var(--bad);box-shadow:none">
      <div class="row" style="justify-content:space-between"><b style="color:var(--bad)">Equipo con falla</b><span class="pill bad">${cd.t}</span></div>
      <div class="t2" style="margin-top:4px">Lo reportó el último servicio. Repáralo en sitio (registra un servicio correctivo) o envíalo a un taller.</div>
@@ -711,6 +721,7 @@ function repForm(eqId, rid) {
    <div class="btns"><div class="field" style="flex:1"><label>Enviado</label><input class="input" type="date" id="r_env" value="${r ? r.enviado : hoy}" max="${hoy}"></div>
     <div class="field" style="flex:1"><label>Retorno estimado</label><input class="input" type="date" id="r_est" value="${r ? r.retorno_estimado : iso(addDays(today(), 7))}"></div></div>
    ${r && r.retornado ? `<div class="btns"><div class="field" style="flex:1"><label>Devuelto</label><input class="input" type="date" id="r_ret" value="${r.retornado}" max="${hoy}"></div><div class="field" style="flex:1"><label>Costo (S/)</label><input class="input" id="r_cos" inputmode="decimal" value="${r.costo ?? ""}"></div></div>` : ""}
+   ${r && r.retornado && r.inspeccion && r.inspeccion.length ? `<div class="field"><label>Inspección de recepción · ${r.apto === false ? '<b style="color:var(--bad)">No apto</b>' : '<b style="color:var(--ok)">Apto</b>'}</label><div class="card pad" style="font-size:13.5px;line-height:1.7">${r.inspeccion.map((x) => `${x.ok ? "✓" : "✗"} ${esc(x.t)}`).join("<br>")}</div></div>` : ""}
    <div class="field"><label>Notas</label><input class="input" id="r_not" value="${esc(r ? r.notas || "" : "")}" placeholder="Garantía, n.º de orden…"></div>
    <button class="btn pri" onclick="busy(this,()=>saveRep('${eqId}',${r ? `'${r.id}'` : "null"}))">${ic("check")} Guardar</button>
    ${r ? `<button class="btn danger mt" onclick="busy(this,()=>delRep('${r.id}'))">${ic("trash")} Eliminar registro</button>` : ""}`);
@@ -726,21 +737,27 @@ async function saveRep(eqId, rid) {
   await save("reparaciones", row); recalcCond(eqId); await persist();
   closeSheet(); rerender(); toast(rid ? "Cambios guardados" : "Registrado: el equipo figura en taller externo");
 }
+const INSP = ["Funciona bien en la prueba de arranque", "Sin daños, fugas ni piezas faltantes", "Se hizo el trabajo solicitado", "Entregaron comprobante y garantía"];
 function retornoForm(rid) {
   const r = DB.reparaciones.find((x) => x.id === rid), hoy = iso(today());
-  openSheet(`<h3 style="margin:0 0 4px">Registrar retorno</h3><div class="t2" style="margin-bottom:12px">${esc(r.proveedor)} · enviado ${fdate(r.enviado)}</div>
+  openSheet(`<h3 style="margin:0 0 4px">Recibir del taller</h3><div class="t2" style="margin-bottom:12px">${esc(r.proveedor)} · enviado ${fdate(r.enviado)}</div>
    <div class="btns"><div class="field" style="flex:1"><label>Fecha de retorno</label><input class="input" type="date" id="t_ret" value="${hoy}" min="${r.enviado}" max="${hoy}"></div>
     <div class="field" style="flex:1"><label>Costo (S/)</label><input class="input" id="t_cos" inputmode="decimal" placeholder="Opcional"></div></div>
-   <div class="field"><label>Notas</label><input class="input" id="t_not" value="${esc(r.notas || "")}" placeholder="Garantía, trabajo realizado…"></div>
-   <button class="btn pri" onclick="busy(this,()=>saveRetorno('${rid}'))">${ic("check")} El equipo volvió operativo</button>`);
+   <div class="field"><label>Inspección de recepción</label><div class="card" id="t_chk">${INSP.map((t) => `<button class="chk" onclick="this.classList.toggle('on')"><span class="box">${ic("check", 14, 3.2)}</span><span>${esc(t)}</span></button>`).join("")}</div></div>
+   <div class="field"><label>Observaciones</label><input class="input" id="t_not" value="${esc(r.notas || "")}" placeholder="Trabajo realizado, n.º de garantía…"></div>
+   <div class="btns"><button class="btn danger" onclick="busy(this,()=>saveRetorno('${rid}',false))">${ic("x")} No apto</button>
+    <button class="btn pri" onclick="busy(this,()=>saveRetorno('${rid}',true))">${ic("check")} Apto</button></div>`);
 }
-async function saveRetorno(rid) {
-  const r = DB.reparaciones.find((x) => x.id === rid), c = $("#t_cos").value.trim().replace(",", "."), ret = $("#t_ret").value;
+async function saveRetorno(rid, apto) {
+  const r = DB.reparaciones.find((x) => x.id === rid), c = $("#t_cos").value.trim().replace(",", "."), ret = $("#t_ret").value, obs = $("#t_not").value.trim();
+  const insp = [...document.querySelectorAll("#t_chk .chk")].map((b, i) => ({ t: INSP[i], ok: b.classList.contains("on") }));
   if (!ret || ret < r.enviado) return toast("Fecha de retorno no válida");
   if (c !== "" && !(+c >= 0)) return toast("Costo no válido");
-  await save("reparaciones", { id: rid, retornado: ret, costo: c === "" ? null : +c, notas: $("#t_not").value.trim() || null });
-  const e = eqById(r.equipo_id); recalcCond(r.equipo_id); if (e) e.condicion = "operativo"; await persist();
-  closeSheet(); rerender(); toast("Retorno registrado: equipo operativo");
+  if (!apto && !obs) return toast("Anota qué encontraste para reclamar la garantía");
+  if (apto && insp.some((x) => !x.ok) && !(await confirmar("Hay puntos de la inspección sin marcar. ¿Darlo por apto igual?", "Sí, está apto"))) return retornoForm(rid);
+  await save("reparaciones", { id: rid, retornado: ret, costo: c === "" ? null : +c, notas: obs || null, apto, inspeccion: insp, inspeccion_obs: obs || null });
+  recalcCond(r.equipo_id); await persist();
+  closeSheet(); rerender(); toast(apto ? "Recibido apto: equipo operativo" : "No apto: el equipo queda con falla. Puedes reenviarlo al taller por garantía.");
 }
 async function delRep(rid) {
   const r = DB.reparaciones.find((x) => x.id === rid);
@@ -1099,6 +1116,7 @@ SCR.mas = () => ({ t: "Más", h: `
       ["Imprimir etiquetas QR", "Hoja A4 lista para pegar", "print", "go('etiquetas')"],
       ["Exportar informes a Excel", "Todos los servicios registrados", "dl", "busy(this,exportar)"],
       ["Datos de la empresa", "Nombre, RUC y teléfono del informe", "edit", "go('empresa')"],
+      ["Codificación de equipos", Object.keys((DB.empresa || {}).prefijos || {}).length ? "Por familia: " + Object.values(DB.empresa.prefijos).slice(0, 3).join(", ") + "…" : "Todos como EQ-0001 · activar por familia", "qr", "go('codificacion')"],
       ["Plantillas de checklist", `${Object.keys(TIPOS).length} tipos de equipo`, "check", "go('plantillas')"]]
      .map(([a, b, i, f]) => `<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}
   </div>
@@ -1206,6 +1224,40 @@ async function saveEmpresa() {
   if (!row.nombre) return toast("El nombre es obligatorio");
   if (S.mode === "cloud") { needOnline(); const { error } = await sb.from("empresas").update(row).eq("id", S.empresaId); if (error) throw error; }
   Object.assign(DB.empresa, row); await persist(); back(); toast("Datos guardados");
+}
+SCR.codificacion = () => {
+  const pf = (DB.empresa || {}).prefijos || {}, auto = DB.equipos.filter((e) => AUTO_RE.test(String(e.codigo)));
+  const mal = auto.filter((e) => !String(e.codigo).startsWith(prefijo(e.tipo) + "-")).length;
+  return { t: "Codificación", noTabs: true, h: `
+  <p style="font-size:13px;color:var(--muted);margin:0 4px 12px">Un prefijo por familia identifica el equipo de un vistazo (p. ej. <b>CHL-0002</b> es un chiller). Déjalo vacío para usar <b>EQ</b>. Letras y números; puede llevar un guion (AA-SPL).</p>
+  <div class="card list">${Object.entries(TIPOS).map(([k, t]) => `<div class="item"><div class="ico">${ic(t.icon)}</div><div class="grow"><div class="t1">${esc(t.n)}</div><div class="t2" id="pv_${k}">${esc(nextPreview(k, pf[k]))}</div></div>
+   <input class="input" style="width:110px;text-transform:uppercase" id="pf_${k}" value="${esc(pf[k] || "")}" placeholder="EQ" maxlength="17" autocapitalize="characters" oninput="$('#pv_${k}').textContent=nextPreview('${k}',this.value)"></div>`).join("")}</div>
+  <button class="btn ghost mt" onclick="Object.entries(PREF_SUG).forEach(([k,v])=>{const i=$('#pf_'+k);if(i){i.value=v;i.oninput()}})">${ic("check")} Usar prefijos sugeridos</button>
+  <button class="btn pri mt" onclick="busy(this,savePrefijos)">${ic("check")} Guardar</button>
+  <div class="sec">Equipos ya registrados</div>
+  <div class="card pad"><p style="font-size:13.5px;margin:0 0 10px">${mal ? `<b>${mal}</b> equipo${mal === 1 ? "" : "s"} con código automático no siguen los prefijos actuales.` : "Todos los códigos automáticos siguen los prefijos actuales."} Los códigos propios (p. ej. de tu Excel) no se tocan.</p>
+   <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px">${S.mode === "cloud" ? "Las etiquetas QR ya pegadas siguen funcionando (el QR apunta al equipo, no al código), pero conviene reimprimirlas para que el código visible coincida." : "En la demo, las etiquetas impresas usan el código: habría que reimprimirlas."}</p>
+   <button class="btn sec2" ${mal ? "" : "disabled"} onclick="busy(this,recodificar)">${ic("refresh")} Recodificar ${auto.length} equipos automáticos</button></div>` };
+};
+function nextPreview(tipo, v) {
+  const p = String(v || "").trim().toUpperCase() || "EQ";
+  if (!/^[A-Z][A-Z0-9]{0,7}(-[A-Z0-9]{1,8})?$/.test(p)) return "Prefijo no válido";
+  const old = DB.empresa.prefijos; DB.empresa.prefijos = { ...(old || {}), [tipo]: p };
+  try { return "Siguiente: " + nextCodigo(tipo); } finally { DB.empresa.prefijos = old; }
+}
+async function savePrefijos() {
+  const p = {};
+  for (const k of Object.keys(TIPOS)) { const v = $("#pf_" + k).value.trim().toUpperCase(); if (!v) continue; if (!/^[A-Z][A-Z0-9]{0,7}(-[A-Z0-9]{1,8})?$/.test(v)) return toast(`Prefijo no válido para ${TIPOS[k].n}: ${v}`); p[k] = v; }
+  if (S.mode === "cloud") { needOnline(); const { data, error } = await sb.rpc("guardar_prefijos", { emp: S.empresaId, p }); if (error) throw error; DB.empresa.prefijos = data; }
+  else DB.empresa.prefijos = p;
+  await persist(); rerender(); toast("Codificación guardada: se aplica a los equipos nuevos");
+}
+async function recodificar() {
+  if (!(await confirmar("Se cambiarán los códigos automáticos según los prefijos actuales. Después conviene reimprimir sus etiquetas. ¿Continuar?", "Recodificar"))) return;
+  if (S.mode === "cloud") { needOnline(); const { data, error } = await sb.rpc("recodificar_equipos", { emp: S.empresaId }); if (error) throw error; await loadCloud(); rerender(); toast(`${data} equipos recodificados`); return; }
+  const usados = DB.equipos.filter((e) => !AUTO_RE.test(String(e.codigo))).map((e) => String(e.codigo)), lista = DB.equipos.filter((e) => AUTO_RE.test(String(e.codigo)));
+  for (const e of lista) { e.codigo = nextCodigo(e.tipo, usados); usados.push(e.codigo); }
+  await persist(); rerender(); toast(`${lista.length} equipos recodificados`);
 }
 SCR.plantillas = () => ({ t: "Plantillas", h: `<p style="font-size:13px;color:var(--muted);margin:0 4px">En cada servicio el técnico puede agregar tareas extra. Plantillas editables: próximamente.</p>` + Object.values(TIPOS).map((t) => `<div class="sec">${esc(t.n)}</div><div class="card pad" style="font-size:14px;line-height:1.7">
    ${t.items.map((i) => "• " + esc(i)).join("<br>")}<div class="t2" style="margin-top:6px;white-space:normal">Mediciones: ${t.med.map((m) => MED[m].l).join(", ")}</div></div>`).join("") });

@@ -101,6 +101,33 @@ ok(await admin.c.from('reparaciones').update({ retornado: hoyS, costo: 350 }).eq
 assert.equal(await cond(), 'operativo');
 paso('condición del equipo: falla → taller externo → operativo; solo el admin envía a taller; el cliente ve sus reparaciones');
 
+// inspección de recepción: no apto → con falla; nuevo envío por garantía → apto → operativo
+const rep2 = ok(await admin.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq1.id, proveedor: 'Rebobinados SAC', retorno_estimado: en7 }).select().single(), 'rep2');
+ok(await admin.c.from('reparaciones').update({ retornado: hoyS, apto: false, inspeccion: [{ t: 'Funciona', ok: false }], inspeccion_obs: 'Sigue sin arrancar' }).eq('id', rep2.id), 'no apto');
+assert.equal(await cond(), 'falla');
+const rep3 = ok(await admin.c.from('reparaciones').insert({ empresa_id: emp, equipo_id: eq1.id, proveedor: 'Rebobinados SAC', motivo: 'Garantía', retorno_estimado: en7 }).select().single(), 'rep3');
+assert.equal(await cond(), 'reparacion');
+ok(await admin.c.from('reparaciones').update({ retornado: hoyS, apto: true }).eq('id', rep3.id), 'apto');
+assert.equal(await cond(), 'operativo');
+paso('inspección al recibir del taller: «no apto» deja el equipo con falla; tras la garantía, «apto» lo deja operativo');
+
+// codificación por familias
+assert.ok((await tec.c.rpc('guardar_prefijos', { emp, p: { split: 'SPL' } })).error, 'técnico no cambia prefijos');
+assert.ok((await admin.c.from('empresas').update({ prefijos: { split: 'X' } }).eq('id', emp)).error, 'prefijos solo por la función');
+assert.ok((await admin.c.rpc('guardar_prefijos', { emp, p: { split: 'spl 1' } })).error, 'prefijo no válido');
+const pf = ok(await admin.c.rpc('guardar_prefijos', { emp, p: { split: 'spl', vrf: 'aa-vrf', chiller: '' } }), 'prefijos');
+assert.deepEqual(pf, { split: 'SPL', vrf: 'AA-VRF' });
+assert.equal(ok(await tec.c.from('empresas').select('prefijos').eq('id', emp).single(), 'ver').prefijos.split, 'SPL');
+const nv = ok(await admin.c.from('equipos').insert([{ empresa_id: emp, cliente_id: cli.id, tipo: 'split' }, { empresa_id: emp, cliente_id: cli.id, tipo: 'chiller' }, { empresa_id: emp, cliente_id: cli.id, tipo: 'split', codigo: 'propio-1' }]).select('codigo'), 'nuevos');
+assert.deepEqual(nv.map((x) => x.codigo), ['SPL-0001', 'EQ-0003', 'PROPIO-1']);
+assert.ok((await tec.c.rpc('recodificar_equipos', { emp })).error, 'técnico no recodifica');
+assert.equal(ok(await admin.c.rpc('recodificar_equipos', { emp }), 'recod'), 4);
+const cods = ok(await admin.c.from('equipos').select('id,codigo').eq('empresa_id', emp).order('creado'), 'cods');
+assert.deepEqual(cods.map((x) => x.codigo).sort(), ['AA-VRF-0001', 'EQ-0001', 'PROPIO-1', 'SPL-0001', 'SPL-0002']);
+assert.equal(cods[0].id, eq1.id); // mismo equipo: el QR (que apunta al id) sigue sirviendo
+assert.equal(ok(await admin.c.from('equipos').insert({ empresa_id: emp, cliente_id: cliB.id, tipo: 'split' }).select('codigo').single(), 'otro').codigo, 'SPL-0003');
+paso('codificación por familias: prefijos solo del admin y validados; equipos nuevos y recodificados (SPL-0001, AA-VRF-0001…); códigos propios intactos');
+
 const anon = nuevo();
 assert.equal((await anon.from('equipos').select()).data?.length ?? 0, 0);
 paso('sin sesión no se ve nada');
