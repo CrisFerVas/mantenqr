@@ -1,0 +1,89 @@
+// Pruebas de permisos contra el Supabase local (npx supabase start).
+// Uso: node tests/rls.test.mjs
+import { createClient } from '@supabase/supabase-js';
+import assert from 'node:assert/strict';
+import { execSync } from 'node:child_process';
+
+const env = JSON.parse(execSync('npx supabase status -o json', { stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+const URL = env.API_URL, KEY = env.ANON_KEY;
+const nuevo = () => createClient(URL, KEY, { auth: { persistSession: false } });
+const rnd = Math.random().toString(36).slice(2, 8);
+async function usuario(nombre) {
+  const c = nuevo();
+  const { data, error } = await c.auth.signUp({ email: `${nombre}-${rnd}@prueba.pe`, password: 'clave-segura-123', options: { data: { nombre } } });
+  if (error) throw error;
+  assert.ok(data.session, 'sesión tras registrarse');
+  return { c, id: data.user.id };
+}
+const ok = (r, msg) => { if (r.error) throw new Error(`${msg}: ${r.error.message}`); return r.data; };
+let n = 0; const paso = (t) => console.log(`✓ ${++n}. ${t}`);
+
+const admin = await usuario('admin');
+const emp = ok(await admin.c.rpc('crear_empresa', { p_nombre: 'Frío Prueba SAC', p_ruc: '20123456789', p_nombre_admin: 'Ana Admin' }), 'crear empresa');
+paso('el administrador crea su empresa');
+
+const cli = ok(await admin.c.from('clientes').insert({ empresa_id: emp, nombre: 'Clínica A' }).select().single(), 'cliente');
+const cliB = ok(await admin.c.from('clientes').insert({ empresa_id: emp, nombre: 'Banco B' }).select().single(), 'cliente B');
+const eq1 = ok(await admin.c.from('equipos').insert({ empresa_id: emp, cliente_id: cli.id, tipo: 'split', capacidad: '24 000 BTU' }).select().single(), 'equipo');
+const eq2 = ok(await admin.c.from('equipos').insert({ empresa_id: emp, cliente_id: cliB.id, tipo: 'vrf' }).select().single(), 'equipo 2');
+assert.equal(eq1.codigo, 'EQ-0001'); assert.equal(eq2.codigo, 'EQ-0002');
+paso('crea clientes y equipos con código automático EQ-0001, EQ-0002');
+
+const codigo = ok(await admin.c.rpc('codigo_tecnicos', { emp }), 'código');
+const tec = await usuario('tecnico');
+assert.ok((await tec.c.rpc('codigo_tecnicos', { emp })).error, 'sin ser admin no ve el código');
+ok(await tec.c.rpc('unirse_como_tecnico', { p_codigo: codigo.toLowerCase(), p_nombre: 'Luis Técnico' }), 'unirse');
+paso('el técnico se une con el código de la empresa');
+
+ok(await admin.c.from('visitas').insert({ empresa_id: emp, equipo_id: eq1.id, tecnico_id: tec.id, fecha: new Date().toISOString().slice(0, 10), hora: '09:00' }), 'visita');
+const r = await tec.c.from('equipos').insert({ empresa_id: emp, cliente_id: cli.id, tipo: 'split' });
+assert.ok(r.error, 'técnico no puede crear equipos');
+paso('el administrador asigna una visita; el técnico no puede crear equipos');
+
+const srvId = crypto.randomUUID();
+const foto = new Blob([Buffer.from('/9j/4AAQSkZJRgABAQ==', 'base64')], { type: 'image/jpeg' });
+ok(await tec.c.storage.from('evidencias').upload(`${emp}/${srvId}/1.jpg`, foto, { contentType: 'image/jpeg' }), 'subir foto');
+const s = { id: srvId, empresa_id: emp, equipo_id: eq1.id, items: ['Limpieza'], checks: [true], mediciones: { amperaje: '9.5' }, firmante: 'Cliente', fotos: [{ path: `${emp}/${srvId}/1.jpg`, lbl: 'Antes' }] };
+ok(await tec.c.from('servicios').insert(s), 'servicio');
+const dup = await tec.c.from('servicios').insert(s);
+assert.equal(dup.error?.code, '23505', 'reintento no duplica');
+const srv = ok(await tec.c.from('servicios').select().eq('id', srvId).single(), 'leer');
+assert.equal(srv.numero, 1); assert.equal(srv.tecnico_nombre, 'Luis Técnico');
+const eqAct = ok(await tec.c.from('equipos').select().eq('id', eq1.id).single(), 'eq');
+assert.equal(eqAct.ultimo_servicio, srv.fecha);
+const vis = ok(await tec.c.from('visitas').select().eq('equipo_id', eq1.id), 'vis');
+assert.equal(vis[0].estado, 'hecho');
+paso('el técnico sube foto y servicio: número 1, equipo y visita actualizados, reintento sin duplicar');
+
+const cu = await usuario('cliente');
+ok(await cu.c.rpc('unirse_como_cliente', { p_codigo: cli.codigo_portal, p_nombre: 'Rosa Cliente' }), 'cliente');
+const eqC = ok(await cu.c.from('equipos').select(), 'eq cliente');
+assert.deepEqual(eqC.map((e) => e.codigo), ['EQ-0001']);
+const srvC = ok(await cu.c.from('servicios').select(), 'srv cliente');
+assert.equal(srvC.length, 1);
+ok(await cu.c.storage.from('evidencias').createSignedUrl(`${emp}/${srvId}/1.jpg`, 60), 'foto cliente');
+assert.ok((await cu.c.from('empresas').select('codigo_tecnicos')).error, 'cliente no ve el código de técnicos');
+const empC = ok(await cu.c.from('empresas').select('id,nombre'), 'empresa del cliente');
+assert.equal(empC[0].nombre, 'Frío Prueba SAC');
+assert.ok((await tec.c.from('miembros').update({ user_id: cu.id }).eq('user_id', tec.id)).error, 'nadie cambia user_id');
+const tecs = ok(await cu.c.from('miembros').select(), 'miembros');
+assert.equal(tecs.length, 0);
+assert.ok((await cu.c.from('servicios').insert({ ...s, id: crypto.randomUUID() })).error, 'cliente no crea servicios');
+paso('el cliente ve solo su equipo, su informe y su foto; no ve técnicos ni puede registrar');
+
+const otro = await usuario('otro');
+const emp2 = ok(await otro.c.rpc('crear_empresa', { p_nombre: 'Otra SAC', p_ruc: '', p_nombre_admin: 'Otro' }), 'emp2');
+for (const t of ['empresas', 'clientes', 'equipos', 'servicios', 'visitas', 'miembros']) {
+  const d = ok(await otro.c.from(t).select(t === 'empresas' ? 'id' : '*'), t);
+  assert.ok(d.every((x) => (x.empresa_id ?? x.id) === emp2), `otra empresa no ve ${t} ajenos`);
+}
+assert.ok((await otro.c.storage.from('evidencias').createSignedUrl(`${emp}/${srvId}/1.jpg`, 60)).error, 'no ve fotos ajenas');
+const bad = await otro.c.from('equipos').insert({ empresa_id: emp2, cliente_id: cli.id, tipo: 'split' });
+assert.ok(bad.error, 'no puede usar clientes ajenos');
+assert.ok((await otro.c.from('servicios').insert({ ...s, id: crypto.randomUUID(), empresa_id: emp2 })).error, 'no registra en equipos ajenos');
+paso('otra empresa no ve nada ajeno (tablas y fotos) ni puede usar clientes o equipos ajenos');
+
+const anon = nuevo();
+assert.equal((await anon.from('equipos').select()).data?.length ?? 0, 0);
+paso('sin sesión no se ve nada');
+console.log('\nTodas las pruebas de permisos pasaron.');

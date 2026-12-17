@@ -1,0 +1,204 @@
+// Prueba completa en navegador (teléfono simulado) contra el Supabase local.
+// Requisitos: npx supabase start · python3 build.py
+// Uso: node tests/e2e.test.mjs   (capturas en tests/capturas/)
+import { createRequire } from 'node:module';
+const { chromium, devices } = createRequire(import.meta.url)('playwright'); // Playwright instalado globalmente
+import { execSync, spawn } from 'node:child_process';
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import path from 'node:path';
+
+const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const env = JSON.parse(execSync('npx supabase status -o json', { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] }).toString());
+const PORT = 8790, BASE = `http://localhost:${PORT}/`;
+const srv = spawn('python3', ['-m', 'http.server', String(PORT)], { cwd: ROOT, stdio: 'ignore' });
+await new Promise((r) => setTimeout(r, 800));
+const SHOTS = path.join(ROOT, 'tests/capturas'); mkdirSync(SHOTS, { recursive: true });
+const rnd = Math.random().toString(36).slice(2, 7);
+const browser = await chromium.launch();
+const errores = [];
+let n = 0; const paso = (t) => console.log(`✓ ${++n}. ${t}`);
+
+async function telefono(nombre) {
+  const ctx = await browser.newContext({ ...devices['Pixel 7'], permissions: ['clipboard-read', 'clipboard-write'] });
+  await ctx.addInitScript(([url, key]) => localStorage.setItem('mantenqr.backend', JSON.stringify({ url, key })), [env.API_URL, env.ANON_KEY]);
+  const p = await ctx.newPage();
+  p.on('pageerror', (e) => errores.push(`${nombre}: ${e.message}`));
+  p.on('dialog', (d) => d.dismiss());
+  await p.goto(BASE);
+  return { ctx, p };
+}
+const shot = (p, f) => p.screenshot({ path: path.join(SHOTS, f) });
+const toastHas = async (p, txt) => p.waitForFunction((t) => document.querySelector('#toast').textContent.includes(t), txt, { timeout: 15000 });
+async function registrar(p, nombre, email) {
+  await p.getByRole('button', { name: 'Crear cuenta' }).first().click();
+  await p.fill('#l_nombre', nombre); await p.fill('#l_email', email); await p.fill('#l_pass', 'clave-segura-123');
+  await p.click('#l_go');
+  await p.waitForSelector('text=¿Cómo vas a usar MantenQR?');
+}
+const tap = (p, txt) => p.locator('#app').getByText(txt, { exact: false }).first().click();
+
+try {
+  // ---------- administrador ----------
+  const A = await telefono('admin');
+  await shot(A.p, '01-login.png');
+  await registrar(A.p, 'Ana Admin', `admin-${rnd}@prueba.pe`);
+  await shot(A.p, '02-onboarding.png');
+  await tap(A.p, 'Crear mi empresa');
+  await A.p.fill('#o_emp', 'Frío Prueba SAC'); await A.p.fill('#o_ruc', '20123456789');
+  await A.p.locator('#sheet').getByRole('button', { name: 'Crear empresa' }).click();
+  await A.p.waitForSelector('text=Configura tu empresa en 3 pasos');
+  await shot(A.p, '03-panel-vacio.png');
+  paso('el administrador crea su cuenta y su empresa');
+
+  await tap(A.p, '1. Registra tus clientes');
+  await A.p.locator('.hdr .iconbtn').last().click();
+  await A.p.fill('#c_nombre', 'Clínica Prueba'); await A.p.fill('#c_contacto', 'Ing. Rosa Quispe'); await A.p.fill('#c_direccion', 'Av. Siempre Viva 123');
+  await A.p.locator('#sheet').getByRole('button', { name: 'Guardar' }).click();
+  await A.p.waitForSelector('text=Portal del cliente');
+  const codCliente = (await A.p.textContent('.bigcode')).trim();
+  assert.match(codCliente, /^[A-F0-9]{8}$/);
+  await A.p.getByRole('button', { name: 'Equipo', exact: true }).click();
+  await A.p.fill('#f_marca', 'Midea'); await A.p.fill('#f_capacidad', '24 000 BTU'); await A.p.fill('#f_ubicacion', 'Consultorio 204');
+  await A.p.selectOption('#f_frecuencia_meses', '3');
+  await A.p.getByRole('button', { name: /Guardar y generar QR/ }).click();
+  await A.p.waitForSelector('text=Etiqueta QR');
+  await shot(A.p, '04-etiqueta.png');
+  paso(`crea un cliente (código de portal ${codCliente}) y un equipo con su etiqueta QR`);
+
+  await A.p.evaluate(() => { S.stack = [{ n: 'importar' }]; render('tab'); });
+  await A.p.setInputFiles('input[type=file]', path.join(ROOT, 'tests/fixtures/equipos.xlsx'));
+  await A.p.waitForSelector('text=3 equipos · 1 cliente(s) nuevo(s)');
+  await shot(A.p, '05-importar.png');
+  await A.p.getByRole('button', { name: /Importar 3 equipos/ }).click();
+  await toastHas(A.p, '3 equipos importados');
+  assert.equal(await A.p.evaluate(() => DB.equipos.length), 4);
+  assert.ok(await A.p.evaluate(() => DB.equipos.some((e) => e.codigo === 'BP-01' && e.tipo === 'vrf' && e.frecuencia_meses === 6)));
+  await shot(A.p, '06-equipos.png');
+  paso('importa 3 equipos desde Excel (crea el cliente que faltaba y reconoce «VRV» como VRF)');
+
+  await A.p.evaluate(() => { S.stack = [{ n: 'mas' }, { n: 'tecnicos' }]; render('push'); });
+  await A.p.waitForFunction(() => /^[A-F0-9]{6}$/.test(document.querySelector('#codtec').textContent.trim()));
+  const codTec = (await A.p.textContent('#codtec')).trim();
+  await shot(A.p, '07-tecnicos.png');
+  paso(`ve el código para técnicos (${codTec})`);
+
+  // ---------- técnico ----------
+  const T = await telefono('tecnico');
+  await registrar(T.p, 'Luis Técnico', `tec-${rnd}@prueba.pe`);
+  await tap(T.p, 'Soy técnico');
+  await T.p.fill('#o_cod', codTec.toLowerCase());
+  await T.p.locator('#sheet').getByRole('button', { name: 'Continuar' }).click();
+  await T.p.waitForSelector('text=Mi agenda');
+  paso('el técnico se registra y se une con el código');
+
+  await A.p.evaluate(() => refresh(true));
+  await A.p.waitForFunction(() => DB.miembros.length === 2);
+  const eqId = await A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'EQ-0001').id);
+  await A.p.evaluate((id) => { S.stack = [{ n: 'agenda' }]; render('tab'); visitaForm(id); }, eqId);
+  await A.p.selectOption('#v_tec', { label: 'Luis Técnico' });
+  await A.p.locator('#sheet').getByRole('button', { name: 'Guardar' }).click();
+  await toastHas(A.p, 'Visita programada para Luis Técnico');
+  await shot(A.p, '08-agenda.png');
+  paso('el administrador le programa una visita');
+
+  await T.p.evaluate(() => refresh(true));
+  await T.p.waitForSelector('text=EQ-0001');
+  await shot(T.p, '09-tecnico-hoy.png');
+  await tap(T.p, 'EQ-0001');
+  await T.p.getByRole('button', { name: /Registrar servicio/ }).click();
+  await T.p.getByText('Marcar todo').click();
+  await T.p.getByRole('button', { name: 'Siguiente' }).click();
+  const meds = T.p.locator('.med input');
+  for (const [i, v] of ['125', '9,8', '220', '24.5', '12.8'].entries()) await meds.nth(i).fill(v);
+  await T.p.waitForSelector('text=ΔT aire: 11.7 °C');
+  await shot(T.p, '10-mediciones.png');
+  await T.p.getByRole('button', { name: 'Siguiente' }).click();
+  await T.p.setInputFiles('label.foto.add >> nth=0 >> input', path.join(ROOT, 'tests/fixtures/foto.jpg'));
+  await T.p.waitForSelector('.foto img');
+  await T.p.setInputFiles('label.foto.add >> nth=0 >> input', path.join(ROOT, 'tests/fixtures/foto.jpg'));
+  await T.p.waitForFunction(() => document.querySelectorAll('.foto img').length === 2);
+  await shot(T.p, '11-fotos.png');
+  await T.p.getByRole('button', { name: 'Siguiente' }).click();
+  const bb = await T.p.locator('#firma').boundingBox();
+  await T.p.mouse.move(bb.x + 30, bb.y + 90); await T.p.mouse.down();
+  for (let i = 0; i < 25; i++) await T.p.mouse.move(bb.x + 30 + i * 10, bb.y + 90 + Math.sin(i / 3) * 40);
+  await T.p.mouse.up();
+  await T.p.getByRole('button', { name: /Guardar informe/ }).click();
+  await T.p.waitForFunction(() => DB.outbox.length === 0 && DB.servicios.length === 1, null, { timeout: 20000 });
+  const num = await T.p.evaluate(() => DB.servicios[0].numero);
+  assert.equal(num, 1);
+  await T.p.waitForSelector('.hdr h2:has-text("INF-0001")');
+  await T.p.waitForFunction(() => [...document.querySelectorAll('.rep .ph img')].every((i) => i.naturalWidth > 0));
+  await shot(T.p, '12-informe.png');
+  paso('el técnico registra el servicio con 2 fotos y firma; se sincroniza como INF-0001');
+
+  await T.ctx.setOffline(true);
+  await T.p.evaluate(() => window.dispatchEvent(new Event('offline')));
+  const eq2 = await T.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'BP-01').id);
+  await T.p.evaluate((id) => { S.stack = [{ n: 'equipos' }, { n: 'equipo', a: id }]; render('push'); }, eq2);
+  await T.p.getByRole('button', { name: /Registrar servicio/ }).click();
+  await T.p.getByText('Marcar todo').click();
+  for (let i = 0; i < 3; i++) await T.p.getByRole('button', { name: 'Siguiente' }).click();
+  await T.p.getByRole('button', { name: /Guardar informe/ }).click();
+  await T.p.locator('#sheet').getByRole('button', { name: 'Guardar sin firma' }).click();
+  await T.p.waitForSelector('text=Se enviará cuando haya señal');
+  assert.equal(await T.p.evaluate(() => DB.outbox.length), 1);
+  await T.p.reload();
+  await T.p.waitForSelector('.syncpill');
+  assert.equal(await T.p.evaluate(() => DB.outbox.length), 1);
+  await shot(T.p, '13-sin-conexion.png');
+  paso('sin conexión: guarda el informe en el teléfono, la app abre igual tras recargar y queda «por enviar»');
+
+  await T.ctx.setOffline(false);
+  await T.p.evaluate(() => window.dispatchEvent(new Event('online')));
+  await T.p.waitForFunction(() => DB.outbox.length === 0 && DB.servicios.length === 2, null, { timeout: 20000 });
+  paso('al volver la conexión se envía solo (INF-0002)');
+
+  // ---------- cliente ----------
+  const C = await telefono('cliente');
+  await registrar(C.p, 'Rosa Quispe', `cli-${rnd}@prueba.pe`);
+  await tap(C.p, 'Soy cliente');
+  await C.p.fill('#o_cod', codCliente);
+  await C.p.locator('#sheet').getByRole('button', { name: 'Continuar' }).click();
+  await C.p.waitForSelector('.hero:has-text("Clínica Prueba")');
+  const visibles = await C.p.evaluate(() => DB.equipos.map((e) => e.codigo).sort());
+  assert.deepEqual(visibles, ['EQ-0001', 'EQ-0003']); // el chiller del Excel es de la misma clínica
+  await shot(C.p, '14-cliente.png');
+  await C.p.evaluate(() => tab('c_informes'));
+  await C.p.getByText('INF-0001').click();
+  await C.p.waitForFunction(() => { const i = [...document.querySelectorAll('.rep .ph img')]; return i.length === 2 && i.every((x) => x.naturalWidth > 0); }, null, { timeout: 15000 });
+  await C.p.waitForSelector('.rep .sign img');
+  await shot(C.p, '15-cliente-informe.png');
+  paso('el cliente entra con su código: ve solo sus 2 equipos y el informe con fotos y firma');
+
+  // ---------- administrador ve todo ----------
+  await A.p.evaluate(() => refresh(true));
+  await A.p.evaluate(() => tab('panel'));
+  await A.p.waitForSelector('.kpi .n');
+  assert.equal(await A.p.evaluate(() => DB.servicios.length), 2);
+  assert.equal(await A.p.evaluate(() => DB.visitas[0].estado), 'hecho');
+  await shot(A.p, '16-panel.png');
+  paso('el administrador ve los 2 informes en su panel y la visita marcada como hecha');
+
+  // enlace directo de un equipo (lo que abre el QR con la cámara normal)
+  await A.p.goto(BASE + '#/e/' + eqId);
+  await A.p.waitForSelector('.hdr h2:has-text("EQ-0001")');
+  paso('el enlace del QR abre directamente la ficha del equipo');
+
+  // demo sigue funcionando
+  const D = await browser.newPage();
+  await D.goto(BASE);
+  await D.locator('.rolecard').first().click(); // sin servidor configurado: solo demostración
+  await D.waitForSelector('text=Mi agenda');
+  paso('el modo demostración sigue disponible sin cuenta');
+
+  assert.deepEqual(errores, [], 'sin errores de JavaScript');
+  console.log('\nTodas las pruebas de la app pasaron. Capturas en tests/capturas/');
+} catch (e) {
+  console.error('✗ FALLÓ:', e.message);
+  console.error('Errores JS:', errores);
+  process.exitCode = 1;
+} finally {
+  await browser.close(); srv.kill();
+}

@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0F2A44">
+<title>MantenQR</title>
+<meta name="description" content="Mantenimiento de climatización con código QR: checklist, fotos, firma e informe PDF.">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="MantenQR">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-64.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<script>if(matchMedia("(display-mode: standalone)").matches||navigator.standalone)document.documentElement.classList.add("standalone")</script>
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<div class="stage">
+  <div class="aside">
+    <span class="tag">Versión para pilotos</span>
+    <h1>MantenQR</h1>
+    <p>Mantenimiento de climatización con código QR: el técnico escanea el equipo, llena el checklist, toma fotos, el cliente firma y el informe sale solo.</p>
+    <p>En el celular se ve a pantalla completa. Desde aquí puedes administrar clientes, equipos, agenda e importar desde Excel.</p>
+    <div class="roles" id="aside-install"></div>
+  </div>
+  <div class="device" id="device">
+    <div class="screen-wrap">
+      <div class="notch"></div>
+      <div class="app" id="app"></div>
+      <div class="toast" id="toast"></div>
+      <div class="sheet-bg" id="sheetbg" onclick="closeSheet()"></div>
+      <div class="sheet" id="sheet"></div>
+    </div>
+  </div>
+</div>
+<div id="print-area"></div>
+<script>/*QRLIB*/</script>
+<script>/*SUPABASE*/</script>
+<script>
+const MANTENQR_CONFIG = /*CONFIG*/;
+const MANTENQR_VERSION = "__VERSION__";
+</script>
+<script>
+/*APPJS*/
+</script>
+</body>
+</html>

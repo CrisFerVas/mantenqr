@@ -1,0 +1,26 @@
+{
+  "name": "mantenqr",
+  "version": "1.0.0",
+  "description": "MantenQR: mantenimiento con código QR",
+  "scripts": {
+    "build": "python3 build.py",
+    "db:start": "supabase start -x realtime,imgproxy,mailpit,postgres-meta,studio,edge-runtime,logflare,vector,supavisor",
+    "test:rls": "node tests/rls.test.mjs",
+    "test:e2e": "node tests/e2e.test.mjs",
+    "test": "python3 build.py && node tests/rls.test.mjs && node tests/e2e.test.mjs"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/CrisFerVas/mantenqr.git"
+  },
+  "bugs": {
+    "url": "https://github.com/CrisFerVas/mantenqr/issues"
+  },
+  "homepage": "https://github.com/CrisFerVas/mantenqr#readme",
+  "devDependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "supabase": "^3.6.0",
+    "xlsx": "^0.18.5"
+  },
+  "private": true
+}

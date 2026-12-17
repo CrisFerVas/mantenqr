@@ -1,0 +1,1270 @@
+"use strict";
+/* =====================================================================
+   MantenQR · app para pilotos
+   Modo demo (datos de ejemplo en el navegador) y modo con cuenta
+   (Supabase: cuentas, datos por empresa, fotos y sincronización).
+   ===================================================================== */
+
+/* ================= utilidades ================= */
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const DAY = 864e5;
+const today = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
+const addDays = (d, n) => new Date(+d + n * DAY);
+const addMonths = (d, n) => { const x = new Date(d); x.setMonth(x.getMonth() + n); return x; };
+const iso = (d) => { const x = new Date(d); return x.getFullYear() + "-" + String(x.getMonth() + 1).padStart(2, "0") + "-" + String(x.getDate()).padStart(2, "0"); };
+const parseISO = (s) => new Date(s + "T00:00");
+const fdate = (d, o) => (typeof d === "string" ? parseISO(d) : new Date(d)).toLocaleDateString("es-PE", o || { day: "2-digit", month: "short", year: "numeric" });
+const fshort = (d) => fdate(d, { day: "numeric", month: "short" });
+const pad = (n, l = 4) => String(n).padStart(l, "0");
+const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+const APP_URL = location.origin + location.pathname;
+const iniciales = (n) => String(n || "?").trim().split(/\s+/).slice(0, 2).map((x) => x[0]).join("").toUpperCase();
+const infNum = (s) => (s.numero ? "INF-" + pad(s.numero) : "Por sincronizar");
+const norm = (s) => String(s ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+
+const I = {
+  back: '<path d="M15 18l-6-6 6-6"/>', chev: '<path d="M9 18l6-6-6-6"/>',
+  scan: '<path d="M3 7V5a2 2 0 012-2h2M17 3h2a2 2 0 012 2v2M21 17v2a2 2 0 01-2 2h-2M7 21H5a2 2 0 01-2-2v-2"/><path d="M7 12h10"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/>',
+  box: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M7 21h10M8 9h8M8 13h5"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  grid: '<rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/>',
+  cal: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  doc: '<path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/>',
+  snow: '<path d="M12 2v20M4.9 6l14.2 12M4.9 18L19.1 6"/><path d="M9 4l3 2 3-2M9 20l3-2 3 2"/>',
+  fan: '<circle cx="12" cy="12" r="2"/><path d="M12 10c0-4 1-7 4-7 2 0 3 2 2 4l-4 3M14 12c4 0 7 1 7 4 0 2-2 3-4 2l-3-4M12 14c0 4-1 7-4 7-2 0-3-2-2-4l4-3M10 12c-4 0-7-1-7-4 0-2 2-3 4-2l3 4"/>',
+  drop: '<path d="M12 3s7 7.5 7 12a7 7 0 01-14 0c0-4.5 7-12 7-12z"/>',
+  wind: '<path d="M3 8h11a3 3 0 10-3-3M3 12h15a3 3 0 11-3 3M3 16h7"/>',
+  cube: '<path d="M12 2l9 5v10l-9 5-9-5V7z"/><path d="M12 22V12M21 7l-9 5-9-5"/>',
+  check: '<path d="M5 12l5 5L20 7"/>', cam: '<path d="M4 7h3l2-3h6l2 3h3a1 1 0 011 1v11a1 1 0 01-1 1H4a1 1 0 01-1-1V8a1 1 0 011-1z"/><circle cx="12" cy="13" r="4"/>',
+  x: '<path d="M6 6l12 12M18 6L6 18"/>', dl: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>', share: '<path d="M4 12v8h16v-8M12 3v13M7 8l5-5 5 5"/>',
+  qr: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><path d="M14 14h3v3M21 14v7h-7"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', wifi: '<path d="M2 9a15 15 0 0120 0M5 12.5a10 10 0 0114 0M8.5 16a5 5 0 017 0"/><circle cx="12" cy="19.5" r="1"/>',
+  off: '<path d="M2 2l20 20M8.5 16a5 5 0 017 0M5 12.5a10 10 0 015-2.8M14.5 9.8A10 10 0 0119 12.5M2 9a15 15 0 014.5-2.9M10.5 5.1A15 15 0 0122 9"/>',
+  team: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c1-3.5 3.5-5 6.5-5s5.5 1.5 6.5 5"/><circle cx="17" cy="9" r="2.5"/><path d="M17 14c2.5 0 4 1.5 4.5 4"/>',
+  bldg: '<rect x="4" y="3" width="16" height="18" rx="1"/><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3"/>',
+  swap: '<path d="M7 4L3 8l4 4M3 8h14M17 20l4-4-4-4M21 16H7"/>', refresh: '<path d="M20 11a8 8 0 10-2.3 5.7M20 4v7h-7"/>',
+  bell: '<path d="M6 8a6 6 0 1112 0c0 7 3 8 3 8H3s3-1 3-8M10 20a2 2 0 004 0"/>', gauge: '<path d="M12 14l4-4"/><path d="M3.5 18a10 10 0 1117 0"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>', trash: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>',
+  upload: '<path d="M12 21V9M7 14l5-5 5 5M5 3h14"/>', print: '<path d="M6 9V3h12v6M6 18H4v-7h16v7h-2"/><rect x="6" y="14" width="12" height="7"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3"/>', copy: '<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 00-2-2H5a2 2 0 00-2 2v9a2 2 0 002 2h3"/>',
+  logout: '<path d="M15 4h4a1 1 0 011 1v14a1 1 0 01-1 1h-4M10 17l-5-5 5-5M5 12h12"/>', sheet: '<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18"/>',
+};
+const ic = (n, s = 20, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${I[n] || ""}</svg>`;
+
+/* ================= catálogo técnico ================= */
+const MED = {
+  psi_succion: { l: "Presión succión", u: "psi" }, psi_descarga: { l: "Presión descarga", u: "psi" },
+  amperaje: { l: "Corriente", u: "A" }, voltaje: { l: "Voltaje", u: "V" },
+  t_retorno: { l: "Temp. retorno aire", u: "°C" }, t_suministro: { l: "Temp. suministro", u: "°C" },
+  t_agua_in: { l: "Agua helada entrada", u: "°C" }, t_agua_out: { l: "Agua helada salida", u: "°C" },
+  rpm: { l: "Velocidad", u: "RPM" },
+};
+const TIPOS = {
+  split: { n: "Split", icon: "snow", items: ["Limpieza de filtros", "Limpieza de serpentín evaporador", "Limpieza de bandeja y drenaje", "Lavado de serpentín condensador", "Ajuste de conexiones eléctricas", "Revisión de aislamiento de tuberías", "Prueba de funcionamiento y control remoto"], med: ["psi_succion", "amperaje", "voltaje", "t_retorno", "t_suministro"] },
+  vrf: { n: "VRF", icon: "cube", items: ["Limpieza de serpentín condensador", "Revisión de ventiladores y motores", "Lectura de códigos de error en tarjeta", "Ajuste de borneras y contactores", "Revisión de aislamiento y soportes", "Prueba de funcionamiento en modo frío"], med: ["psi_succion", "psi_descarga", "amperaje", "voltaje"] },
+  cassette: { n: "Cassette", icon: "snow", items: ["Limpieza de filtros y panel", "Limpieza de serpentín", "Prueba de bomba de condensado", "Limpieza de bandeja y drenaje", "Revisión de control y sensores"], med: ["t_retorno", "t_suministro", "amperaje"] },
+  chiller: { n: "Chiller", icon: "drop", items: ["Revisión de alarmas e historial del controlador", "Inspección de fugas en circuitos", "Revisión de nivel y estado de aceite", "Limpieza de serpentines / tubos", "Ajuste eléctrico y termografía de tablero", "Verificación de bombas y flujo de agua"], med: ["psi_succion", "psi_descarga", "amperaje", "voltaje", "t_agua_in", "t_agua_out"] },
+  fancoil: { n: "Fan coil", icon: "fan", items: ["Cambio o limpieza de filtros", "Limpieza de serpentín", "Revisión de válvula de 2/3 vías", "Limpieza de bandeja y drenaje", "Revisión de motor ventilador"], med: ["t_retorno", "t_suministro", "amperaje"] },
+  extractor: { n: "Extractor", icon: "wind", items: ["Limpieza de rodete y carcasa", "Revisión y tensión de fajas", "Lubricación de rodamientos", "Ajuste de conexiones eléctricas", "Revisión de dampers y ductos"], med: ["amperaje", "voltaje", "rpm"] },
+};
+const tipoOf = (e) => TIPOS[e && e.tipo] || TIPOS.split;
+const TIPOS_SERVICIO = ["Preventivo", "Correctivo", "Instalación", "Inspección"];
+
+/* ================= configuración del servidor ================= */
+const CFG = (() => {
+  let c = typeof MANTENQR_CONFIG === "object" ? MANTENQR_CONFIG : {};
+  try { const o = JSON.parse(localStorage.getItem("mantenqr.backend") || "null"); if (o && o.url) c = { supabaseUrl: o.url, supabaseAnonKey: o.key }; } catch (e) {}
+  return c;
+})();
+const CLOUD = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
+const sb = CLOUD ? supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "mantenqr.auth" } }) : null;
+const SRV_COLS = "id,numero,empresa_id,equipo_id,tecnico_id,tecnico_nombre,fecha,hora,tipo,items,checks,mediciones,observaciones,firmante,fotos,creado";
+
+/* ================= almacenamiento local (IndexedDB) ================= */
+const idb = (() => {
+  let p;
+  const open = () => p || (p = new Promise((res, rej) => { const r = indexedDB.open("mantenqr", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+  const tx = (m, f) => open().then((db) => new Promise((res, rej) => { const t = db.transaction("kv", m); const q = f(t.objectStore("kv")); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+  return { get: (k) => tx("readonly", (s) => s.get(k)), set: (k, v) => tx("readwrite", (s) => s.put(v, k)), del: (k) => tx("readwrite", (s) => s.delete(k)) };
+})();
+
+/* ================= estado ================= */
+const S = { mode: null, role: null, uid: null, email: "", nombre: "", empresaId: null, clienteId: null, stack: [], draft: null, filter: "", cli: "all", syncing: false, syncErr: "", loading: false, authTab: "login", pending: null, lastLoad: 0, srvFilter: "" };
+const emptyDB = () => ({ empresa: null, miembros: [], clientes: [], equipos: [], visitas: [], servicios: [], outbox: [] });
+let DB = emptyDB();
+
+const eqById = (id) => DB.equipos.find((e) => e.id === id);
+const cliById = (id) => DB.clientes.find((c) => c.id === id) || { nombre: "—" };
+const miembro = (id) => DB.miembros.find((m) => m.user_id === id);
+const allSrv = () => DB.outbox.map((s) => ({ ...s, _pending: true })).concat(DB.servicios);
+const srvById = (id) => allSrv().find((s) => s.id === id);
+const sortSrv = (a, b) => b.fecha.localeCompare(a.fecha) || (b.numero || 1e9) - (a.numero || 1e9);
+const srvOf = (eqId) => allSrv().filter((s) => s.equipo_id === eqId).sort(sortSrv);
+const isAdmin = () => S.role === "admin";
+const myEquipos = () => (S.role === "cliente" ? DB.equipos.filter((e) => S.mode === "cloud" || e.cliente_id === S.clienteId) : DB.equipos.filter((e) => e.activo !== false));
+
+function estado(e) {
+  if (!e.ultimo_servicio) return { k: "info", t: "Sin historial", prox: today(), d: 0 };
+  const prox = addMonths(parseISO(e.ultimo_servicio), e.frecuencia_meses || 3);
+  const d = Math.round((prox - today()) / DAY);
+  if (d < 0) return { k: "bad", t: `Vencido hace ${-d} d`, prox, d };
+  if (d <= 14) return { k: "warn", t: d === 0 ? "Toca hoy" : `En ${d} días`, prox, d };
+  return { k: "ok", t: "Al día", prox, d };
+}
+const color = { ok: "var(--ok)", warn: "var(--warn)", bad: "var(--bad)", info: "var(--navy2)" };
+const bgcolor = { ok: "var(--okbg)", warn: "var(--warnbg)", bad: "var(--badbg)", info: "#E6EEF6" };
+
+function errMsg(e) {
+  const m = (e && (e.message || e.error_description || e.msg)) || String(e);
+  if (e && e.code === "23505") return "Ya existe un registro con ese código";
+  if (e && e.code === "23503") return "No se puede eliminar: tiene datos relacionados (p. ej. equipos de este cliente)";
+  if (/failed to fetch|network|load failed/i.test(m)) return "Sin conexión con el servidor";
+  if (/invalid login credentials/i.test(m)) return "Correo o contraseña incorrectos";
+  if (/already registered|already been registered/i.test(m)) return "Ese correo ya tiene una cuenta: entra con tu contraseña";
+  if (/password should be at least/i.test(m)) return "La contraseña debe tener al menos 6 caracteres";
+  if (/email not confirmed/i.test(m)) return "Confirma tu correo primero (revisa tu bandeja de entrada)";
+  if (/row-level security|permission denied/i.test(m)) return "No tienes permiso para esta acción";
+  return m;
+}
+
+/* ================= datos de demostración ================= */
+const DEMO_KEY = "mantenqr-demo-v2";
+function seedDemo() {
+  const T = today();
+  const empresa = { id: "demo", nombre: "ClimaServ Demo S.A.C.", ruc: "20000000000", telefono: "999 000 000", email: "contacto@climaserv-demo.pe", codigo_tecnicos: "DEMO01" };
+  const miembros = [
+    { user_id: "A1", nombre: "Carmen Salas", rol: "admin", activo: true },
+    { user_id: "T1", nombre: "Luis Ramírez", rol: "tecnico", activo: true },
+    { user_id: "T2", nombre: "Miguel Torres", rol: "tecnico", activo: true },
+    { user_id: "T3", nombre: "Ana Huamán", rol: "tecnico", activo: true },
+  ];
+  const clientes = [
+    { id: "c1", empresa_id: "demo", nombre: "Clínica Demo Miraflores", direccion: "Av. Ejemplo 123, Miraflores", contacto: "Ing. Rosa Quispe", telefono: "", email: "", ruc: "", codigo_portal: "CLINICA1" },
+    { id: "c2", empresa_id: "demo", nombre: "Banco Demo – Agencia San Isidro", direccion: "Calle Muestra 456, San Isidro", contacto: "Sr. Jorge Paredes", telefono: "", email: "", ruc: "", codigo_portal: "BANCO002" },
+    { id: "c3", empresa_id: "demo", nombre: "Centro Comercial Demo Surco", direccion: "Av. Prueba 789, Santiago de Surco", contacto: "Ing. Carla Medina", telefono: "", email: "", ruc: "", codigo_portal: "CCSURCO3" },
+  ];
+  const E = (n, tipo, marca, modelo, cap, ref, cli, ubi, freq, hace) => ({ id: "d" + n, empresa_id: "demo", codigo: "EQ-" + pad(n), tipo, marca, modelo, capacidad: cap, refrigerante: ref, cliente_id: cli, ubicacion: ubi, frecuencia_meses: freq, ultimo_servicio: iso(addDays(T, -hace)), activo: true });
+  const equipos = [
+    E(1, "split", "Midea", "MSAFB-24", "24 000 BTU", "R-410A", "c1", "Piso 2 · Consultorio 204", 3, 80),
+    E(2, "split", "LG", "S4-W18KL", "18 000 BTU", "R-32", "c1", "Piso 1 · Recepción", 3, 98),
+    E(3, "vrf", "Daikin", "RXYQ20", "20 HP", "R-410A", "c1", "Azotea · Condensadora 1", 3, 45),
+    E(4, "fancoil", "Carrier", "42CE-036", "3 TR", "Agua helada", "c3", "Tienda ancla 2", 3, 118),
+    E(5, "chiller", "Carrier", "30XA-120", "120 TR", "R-134a", "c3", "Sótano 2 · Cuarto de máquinas", 1, 26),
+    E(6, "extractor", "Soler & Palau", "CMP-1840", "3 HP", "—", "c3", "Patio de comidas", 6, 176),
+    E(7, "split", "York", "YHFE36", "36 000 BTU", "R-410A", "c2", "Hall de atención", 3, 84),
+    E(8, "split", "Midea", "MSAFA-12", "12 000 BTU", "R-410A", "c2", "Gerencia", 3, 12),
+    E(9, "fancoil", "Trane", "FCD-24", "2 TR", "Agua helada", "c3", "Pasillo central · Nivel 1", 3, 104),
+    E(10, "cassette", "Daikin", "FXFQ63", "24 000 BTU", "R-410A", "c1", "Sala de espera", 3, 88),
+  ];
+  const vals = { psi_succion: [118, 132], psi_descarga: [350, 410], amperaje: [6, 14], voltaje: [218, 229], t_retorno: [23, 26], t_suministro: [11, 14], t_agua_in: [11, 13], t_agua_out: [6, 7.5], rpm: [880, 960] };
+  const r = (a, b) => Math.round((a + Math.random() * (b - a)) * 10) / 10;
+  const servicios = []; let n = 1;
+  for (let k = 2; k >= 0; k--) equipos.forEach((e) => {
+    const t = tipoOf(e), tec = miembros[1 + (k % 3)], med = {};
+    t.med.forEach((m) => (med[m] = String(r(...vals[m]))));
+    servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: e.id, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addMonths(parseISO(e.ultimo_servicio), -e.frecuencia_meses * k)), hora: "10:" + pad(10 + k * 7, 2), tipo: "Preventivo", items: t.items, checks: t.items.map(() => true), mediciones: med, observaciones: k === 0 && e.id === "d7" ? "Se recomienda cambiar capacitor del ventilador en la próxima visita." : "Equipo operando con normalidad.", firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] });
+  });
+  const visitas = [["d2", "08:30"], ["d10", "10:00"], ["d1", "11:30"], ["d7", "15:00"]].map(([eq, h], i) => ({ id: "v" + i, empresa_id: "demo", equipo_id: eq, tecnico_id: "T1", fecha: iso(T), hora: h, estado: "pendiente" }));
+  return { empresa, miembros, clientes, equipos, visitas, servicios, outbox: [], fecha: iso(T) };
+}
+function loadDemo() {
+  try { const d = JSON.parse(localStorage.getItem(DEMO_KEY)); if (d && d.fecha === iso(today())) return d; } catch (e) {}
+  return seedDemo();
+}
+function saveDemo() { try { localStorage.setItem(DEMO_KEY, JSON.stringify({ ...DB, fecha: iso(today()) })); } catch (e) { toast("Memoria del navegador llena: las fotos de la demo no se guardarán"); } }
+
+/* ================= persistencia y escritura ================= */
+async function persist() {
+  if (S.mode === "demo") return saveDemo();
+  if (S.mode !== "cloud" || !S.uid) return;
+  const { outbox, ...rest } = DB;
+  try {
+    await idb.set("cache:" + S.uid, { DB: rest, role: S.role, empresaId: S.empresaId, clienteId: S.clienteId, nombre: S.nombre });
+    await idb.set("outbox:" + S.uid, outbox);
+  } catch (e) { console.warn("No se pudo guardar en el dispositivo", e); }
+}
+function needOnline() { if (S.mode === "cloud" && !navigator.onLine) throw new Error("Sin conexión: esta acción necesita internet"); }
+
+async function save(table, row) {
+  const exists = row.id && DB[table].some((x) => x.id === row.id);
+  let saved;
+  if (S.mode === "demo") {
+    saved = { ...row, id: row.id || "d" + uuid().slice(0, 8), empresa_id: "demo" };
+    if (table === "equipos" && !saved.codigo) saved.codigo = "EQ-" + pad(Math.max(0, ...DB.equipos.map((e) => +String(e.codigo).replace(/\D/g, "") || 0)) + 1);
+    if (table === "clientes" && !saved.codigo_portal) saved.codigo_portal = uuid().replace(/-/g, "").slice(0, 8).toUpperCase();
+  } else {
+    needOnline();
+    const r = { ...row };
+    if (!exists) { delete r.id; r.empresa_id = S.empresaId; }
+    const q = exists ? sb.from(table).update(r).eq("id", row.id).select().single() : sb.from(table).insert(r).select().single();
+    const { data, error } = await q;
+    if (error) throw error;
+    saved = data;
+  }
+  const i = DB[table].findIndex((x) => x.id === saved.id);
+  if (i >= 0) DB[table][i] = saved; else DB[table].push(saved);
+  await persist();
+  return saved;
+}
+async function removeRow(table, id) {
+  if (S.mode === "cloud") { needOnline(); const { error } = await sb.from(table).delete().eq("id", id); if (error) throw error; }
+  DB[table] = DB[table].filter((x) => x.id !== id);
+  await persist();
+}
+function afterServicioLocal(s) {
+  const e = eqById(s.equipo_id);
+  if (e && (!e.ultimo_servicio || e.ultimo_servicio < s.fecha)) e.ultimo_servicio = s.fecha;
+  DB.visitas.forEach((v) => { if (v.equipo_id === s.equipo_id && v.estado === "pendiente" && v.fecha <= s.fecha) v.estado = "hecho"; });
+}
+async function saveServicio(s) {
+  if (S.mode === "demo") {
+    s.numero = Math.max(0, ...DB.servicios.map((x) => x.numero || 0)) + 1;
+    DB.servicios.push(s); afterServicioLocal(s); saveDemo(); return;
+  }
+  DB.outbox.push(s); afterServicioLocal(s);
+  await persist();
+  sync();
+}
+
+/* ================= sincronización ================= */
+function dataURLtoBlob(u) {
+  const [h, b] = u.split(","); const bin = atob(b); const a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: (h.match(/:(.*?);/) || [])[1] || "image/jpeg" });
+}
+async function sync(manual) {
+  if (S.mode !== "cloud" || S.syncing || !S.role) return;
+  if (!navigator.onLine) { if (manual) toast("Sin conexión: se enviará al recuperar señal"); return; }
+  S.syncing = true; S.syncErr = ""; refreshSyncUI();
+  let sent = 0;
+  try {
+    for (const item of [...DB.outbox]) {
+      const fotos = [];
+      for (let i = 0; i < item.fotos.length; i++) {
+        const f = item.fotos[i];
+        if (f.path) { fotos.push({ path: f.path, lbl: f.lbl }); continue; }
+        const path = `${item.empresa_id}/${item.id}/${i + 1}.jpg`;
+        const { error } = await sb.storage.from("evidencias").upload(path, dataURLtoBlob(f.src), { contentType: "image/jpeg", upsert: false });
+        if (error && !/exists|duplicate/i.test(error.message)) throw error;
+        fotos.push({ path, lbl: f.lbl });
+      }
+      const { _pending, ...row } = item;
+      const { error } = await sb.from("servicios").insert({ ...row, fotos });
+      if (error && error.code !== "23505") throw error;
+      DB.outbox = DB.outbox.filter((x) => x.id !== item.id);
+      await persist(); sent++;
+    }
+    if (sent) { await loadCloud(); toast(sent === 1 ? "Informe sincronizado y disponible para el cliente" : `${sent} informes sincronizados`); }
+  } catch (e) { S.syncErr = errMsg(e); if (manual) toast("No se pudo sincronizar: " + S.syncErr); }
+  finally { S.syncing = false; refreshSyncUI(sent > 0); }
+}
+function refreshSyncUI(full) {
+  if (full) return rerender();
+  const el = $("#syncslot"); if (el) el.innerHTML = syncBadge();
+}
+function syncBadge() {
+  if (S.mode !== "cloud") return "";
+  if (!navigator.onLine) return `<span class="syncpill off">${ic("off", 14)} Sin conexión${DB.outbox.length ? " · " + DB.outbox.length : ""}</span>`;
+  if (S.syncing) return `<span class="syncpill"><span class="spin" style="width:12px;height:12px;border-width:2px"></span> Enviando</span>`;
+  if (DB.outbox.length) return `<button class="syncpill" onclick="sync(true)">${ic("refresh", 14)} ${DB.outbox.length} por enviar</button>`;
+  return "";
+}
+async function refresh(quiet) {
+  if (S.mode !== "cloud" || !navigator.onLine || !S.role) return;
+  try { await loadCloud(); if (!S.draft) rerender(); if (!quiet) toast("Datos actualizados"); }
+  catch (e) { if (!quiet) toast(errMsg(e)); }
+}
+window.addEventListener("online", () => { refreshSyncUI(); sync(); });
+window.addEventListener("offline", () => refreshSyncUI());
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible" && S.mode === "cloud" && Date.now() - S.lastLoad > 60000) { sync(); refresh(true); } });
+setInterval(() => { if (DB.outbox.length) sync(); }, 30000);
+
+/* ================= servidor: carga y sesión ================= */
+async function loadCloud() {
+  const uid = S.uid;
+  const [mi, cu] = await Promise.all([
+    sb.from("miembros").select("empresa_id,rol,nombre,activo").eq("user_id", uid).eq("activo", true),
+    sb.from("cliente_usuarios").select("cliente_id,nombre").eq("user_id", uid),
+  ]);
+  if (mi.error) throw mi.error;
+  if (mi.data.length) { const m = mi.data[0]; S.role = m.rol; S.empresaId = m.empresa_id; S.nombre = m.nombre; S.clienteId = null; }
+  else if (cu.data && cu.data.length) { S.role = "cliente"; S.clienteId = cu.data[0].cliente_id; S.nombre = cu.data[0].nombre || S.nombre; }
+  else { S.role = null; return false; }
+  const since = iso(addDays(today(), -90));
+  const q = [
+    sb.from("empresas").select("id,nombre,ruc,telefono,email,plan"),
+    sb.from("clientes").select("*").order("nombre"),
+    sb.from("equipos").select("*").order("codigo"),
+    sb.from("servicios").select(SRV_COLS).order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(3000),
+  ];
+  if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
+  const r = await Promise.all(q);
+  for (const x of r) if (x.error) throw x.error;
+  if (S.role === "cliente") S.empresaId = (r[1].data.find((c) => c.id === S.clienteId) || {}).empresa_id;
+  DB.empresa = r[0].data.find((e) => e.id === S.empresaId) || r[0].data[0] || null;
+  DB.clientes = r[1].data; DB.equipos = r[2].data;
+  const firmas = new Map(DB.servicios.filter((s) => s.firma !== undefined).map((s) => [s.id, s.firma]));
+  DB.servicios = r[3].data.map((s) => (firmas.has(s.id) ? { ...s, firma: firmas.get(s.id) } : s));
+  DB.miembros = r[4] ? r[4].data : []; DB.visitas = r[5] ? r[5].data : [];
+  S.lastLoad = Date.now();
+  await persist();
+  return true;
+}
+async function enterCloud(user) {
+  S.mode = "cloud"; S.uid = user.id; S.email = user.email; S.nombre = (user.user_metadata || {}).nombre || "";
+  DB = emptyDB();
+  const cache = await idb.get("cache:" + user.id).catch(() => null);
+  DB.outbox = (await idb.get("outbox:" + user.id).catch(() => null)) || [];
+  if (cache && cache.role) {
+    Object.assign(DB, cache.DB); S.role = cache.role; S.empresaId = cache.empresaId; S.clienteId = cache.clienteId; S.nombre = cache.nombre || S.nombre;
+    startRole();
+  } else { S.loading = true; render(); }
+  try {
+    const ok = await loadCloud();
+    S.loading = false;
+    if (!ok) { S.stack = []; render(); return; }
+    if (!(cache && cache.role)) startRole(); else if (!S.draft) rerender();
+    sync();
+  } catch (e) {
+    S.loading = false;
+    if (!(cache && cache.role)) { S.mode = null; render(); toast("No se pudo conectar: " + errMsg(e)); }
+  }
+}
+function startRole() {
+  S.stack = [{ n: TABS[S.role][0][0] }];
+  render("tab");
+  openPending();
+}
+function openPending() {
+  const p = S.pending; if (!p) return;
+  S.pending = null;
+  if (p.n === "equipo" && eqById(p.a)) go("equipo", p.a);
+  else if (p.n === "informe" && srvById(p.a)) go("informe", p.a);
+  else if (p.n === "equipo" || p.n === "informe") toast("No tienes acceso a ese " + (p.n === "equipo" ? "equipo" : "informe"));
+}
+function readHash() {
+  const h = location.hash;
+  let m = h.match(/^#\/e\/([\w-]+)/); if (m) S.pending = { n: "equipo", a: m[1] };
+  m = h.match(/^#\/i\/([\w-]+)/); if (m) S.pending = { n: "informe", a: m[1] };
+  if (S.pending) history.replaceState(null, "", APP_URL);
+}
+window.addEventListener("hashchange", () => { readHash(); if (S.role) openPending(); });
+
+/* ================= cuenta ================= */
+async function doLogin() {
+  const email = $("#l_email").value.trim(), password = $("#l_pass").value;
+  if (!email || !password) return toast("Escribe tu correo y contraseña");
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  await enterCloud(data.user);
+}
+async function doSignup() {
+  const nombre = $("#l_nombre").value.trim(), email = $("#l_email").value.trim(), password = $("#l_pass").value;
+  if (!nombre || !email || !password) return toast("Completa nombre, correo y contraseña");
+  const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre }, emailRedirectTo: APP_URL } });
+  if (error) throw error;
+  if (!data.session) { openSheet(`<h3 style="margin:0 0 8px">Revisa tu correo</h3><p style="font-size:14px;line-height:1.6;margin:0 0 14px">Te enviamos un enlace a <b>${esc(email)}</b> para confirmar tu cuenta. Ábrelo desde este teléfono y luego entra con tu contraseña.</p><button class="btn pri" onclick="closeSheet()">Entendido</button>`); return; }
+  await enterCloud(data.user);
+}
+async function doForgot() {
+  const email = $("#l_email").value.trim();
+  if (!email) return toast("Escribe tu correo arriba y vuelve a tocar «¿Olvidaste tu contraseña?»");
+  const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
+  if (error) throw error;
+  toast("Te enviamos un correo para crear una nueva contraseña");
+}
+function askNewPassword() {
+  openSheet(`<h3 style="margin:0 0 12px">Nueva contraseña</h3>
+    <div class="field"><input class="input" id="np" type="password" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>
+    <button class="btn pri" onclick="busy(this,setNewPassword)">Guardar contraseña</button>`);
+}
+async function setNewPassword() {
+  const { error } = await sb.auth.updateUser({ password: $("#np").value });
+  if (error) throw error;
+  closeSheet(); toast("Contraseña actualizada");
+}
+async function logout() {
+  if (S.mode === "cloud") {
+    if (DB.outbox.length && !(await confirmar(`Tienes ${DB.outbox.length} informe(s) sin enviar. Si cierras sesión se quedarán guardados en este teléfono y se enviarán cuando vuelvas a entrar. ¿Cerrar sesión?`, "Cerrar sesión"))) return;
+    await sb.auth.signOut().catch(() => {});
+  }
+  S.mode = null; S.role = null; S.uid = null; S.stack = []; S.draft = null; DB = emptyDB();
+  render();
+}
+function enterDemo(role) {
+  S.mode = "demo"; DB = loadDemo(); S.role = role;
+  S.uid = role === "admin" ? "A1" : role === "tecnico" ? "T1" : null;
+  S.clienteId = role === "cliente" ? "c1" : null;
+  S.empresaId = "demo"; S.nombre = role === "cliente" ? "Ing. Rosa Quispe" : (miembro(S.uid) || {}).nombre;
+  S.email = "demo@mantenqr.pe"; S.filter = ""; S.cli = "all";
+  closeSheet();
+  startRole();
+}
+async function crearEmpresa() {
+  const n = $("#o_emp").value.trim(), ruc = $("#o_ruc").value.trim(), yo = $("#o_yo").value.trim();
+  if (!n || !yo) return toast("Escribe el nombre de la empresa y el tuyo");
+  const { error } = await sb.rpc("crear_empresa", { p_nombre: n, p_ruc: ruc, p_nombre_admin: yo }); if (error) throw error;
+  closeSheet(); await enterAfterJoin("¡Empresa creada! Empieza agregando tus clientes y equipos.");
+}
+async function unirse(tipo) {
+  const c = $("#o_cod").value.trim(), yo = $("#o_yo").value.trim();
+  if (!c || !yo) return toast("Escribe el código y tu nombre");
+  const { error } = await sb.rpc(tipo === "tecnico" ? "unirse_como_tecnico" : "unirse_como_cliente", { p_codigo: c, p_nombre: yo }); if (error) throw error;
+  closeSheet(); await enterAfterJoin(tipo === "tecnico" ? "Listo: ya eres parte del equipo técnico" : "Listo: ya puedes ver tus equipos e informes");
+}
+async function enterAfterJoin(msg) {
+  const ok = await loadCloud();
+  if (ok) { startRole(); toast(msg); } else render();
+}
+
+/* ================= navegación ================= */
+const TABS = {
+  tecnico: [["hoy", "Hoy", "home"], ["equipos", "Equipos", "box"], ["escanear", "Escanear", "scan"], ["historial", "Informes", "doc"], ["perfil", "Perfil", "user"]],
+  admin: [["panel", "Panel", "grid"], ["agenda", "Agenda", "cal"], ["escanear", "Escanear", "scan"], ["equipos", "Equipos", "box"], ["mas", "Más", "more"]],
+  cliente: [["c_equipos", "Mis equipos", "box"], ["c_informes", "Informes", "doc"], ["perfil", "Perfil", "user"]],
+};
+function go(n, a) { S.stack.push({ n, a }); render("push"); }
+function back() { if (S.stack.length > 1) { S.stack.pop(); render("pop"); } }
+function tab(n) { S.stack = [{ n }]; render("tab"); }
+function rerender() { render(null); }
+
+let cleanup = null;
+function render(anim) {
+  closeSheet();
+  if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
+  const app = $("#app");
+  const prevScroll = anim === null && $("#content") ? $("#content").scrollTop : 0;
+  if (!S.mode) { app.innerHTML = Login(); return; }
+  if (S.loading) { app.innerHTML = `<div class="splash"><div><span class="spin" style="width:28px;height:28px"></span>Cargando tus datos…</div></div>`; return; }
+  if (!S.role) { app.innerHTML = Onboarding(); return; }
+  if (!S.stack.length) S.stack = [{ n: TABS[S.role][0][0] }];
+  const cur = S.stack[S.stack.length - 1];
+  let v;
+  try { v = SCR[cur.n](cur.a); } catch (e) { console.error(e); v = { t: "Error", h: `<div class="empty">No se pudo mostrar esta pantalla.<br><small>${esc(e.message)}</small></div>` }; }
+  const tabs = TABS[S.role], root = S.stack[0].n;
+  app.innerHTML = `
+  <div class="hdr">${S.stack.length > 1 ? `<button class="iconbtn" onclick="back()" aria-label="Volver">${ic("back", 22)}</button>` : ""}
+   <h2>${esc(v.t)}</h2><span id="syncslot">${syncBadge()}</span>${v.right || ""}</div>
+  <div class="content ${anim ? "enter-" + anim : ""}" id="content">${v.h}</div>
+  ${v.noTabs ? "" : `<nav class="tabbar">${tabs.map(([k, l, i]) => k === "escanear"
+    ? `<button onclick="tab('escanear')" class="${root === k ? "on" : ""}"><span class="scan">${ic(i, 24)}</span>${l}</button>`
+    : `<button onclick="tab('${k}')" class="${root === k ? "on" : ""}">${ic(i, 22)}${l}</button>`).join("")}</nav>`}`;
+  if (prevScroll) $("#content").scrollTop = prevScroll;
+  if (v.after) v.after();
+}
+
+/* ================= componentes ================= */
+function eqItem(e, onclick) {
+  const st = estado(e), t = tipoOf(e);
+  return `<button class="item" onclick="${onclick || `go('equipo','${e.id}')`}">
+  <div class="ico">${ic(t.icon)}</div>
+  <div class="grow"><div class="t1">${esc(t.n)} ${esc(e.capacidad || "")} · ${esc(e.codigo)}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${esc(e.ubicacion || "Sin ubicación")}</div></div>
+  <span class="pill ${st.k}">${st.t}</span></button>`;
+}
+function srvItem(s) {
+  const e = eqById(s.equipo_id) || { codigo: "?", tipo: "split" };
+  return `<button class="item" onclick="go('informe','${s.id}')">
+  <div class="ico" style="background:#E6EEF6;color:var(--navy2)">${ic("doc")}</div>
+  <div class="grow"><div class="t1">${infNum(s)} · ${esc(tipoOf(e).n)} ${esc(e.capacidad || "")}</div>
+  <div class="t2">${fdate(s.fecha)} · ${esc(e.codigo)} · ${esc(cliById(e.cliente_id).nombre)}</div></div>
+  ${s._pending ? `<span class="pill warn">Por enviar</span>` : `<span class="chev">${ic("chev", 18)}</span>`}</button>`;
+}
+function qrSvg(text) { const q = qrcode(0, "M"); q.addData(text); q.make(); return q.createSvgTag({ cellSize: 4, margin: 2, scalable: true }); }
+const qrText = (e) => (S.mode === "cloud" ? APP_URL + "#/e/" + e.id : "MQR:" + e.codigo);
+const listOr = (items, empty) => (items.length ? `<div class="card list">${items.join("")}</div>` : `<div class="card"><div class="empty">${empty}</div></div>`);
+async function busy(btn, fn) {
+  if (!btn || btn.disabled) return;
+  const html = btn.innerHTML; btn.disabled = true; btn.innerHTML = '<span class="spin"></span>';
+  try { return await fn(); } catch (e) { console.error(e); toast(errMsg(e)); }
+  finally { if (btn.isConnected) { btn.disabled = false; btn.innerHTML = html; } }
+}
+let confirmCb = null;
+function confirmar(msg, ok = "Aceptar", danger) {
+  return new Promise((res) => {
+    confirmCb = res;
+    openSheet(`<p style="font-size:15px;line-height:1.55;margin:4px 2px 16px">${esc(msg)}</p>
+      <div class="btns"><button class="btn sec2" onclick="closeSheet()">Cancelar</button><button class="btn ${danger ? "danger" : "pri"}" onclick="const c=confirmCb;confirmCb=null;closeSheet();c&&c(true)">${esc(ok)}</button></div>`, () => { if (confirmCb) { const c = confirmCb; confirmCb = null; c(false); } });
+  });
+}
+async function compartir(title, text) {
+  if (navigator.share) { try { await navigator.share({ title, text }); return; } catch (e) { if (e.name === "AbortError") return; } }
+  try { await navigator.clipboard.writeText(text); toast("Copiado: pégalo en WhatsApp o en un correo"); }
+  catch (e) { openSheet(`<h3 style="margin:0 0 10px">${esc(title)}</h3><textarea class="input" style="min-height:140px" readonly>${esc(text)}</textarea>`); }
+}
+
+/* ================= pantallas: acceso ================= */
+function Login() {
+  const demo = `<div class="or">o</div><button class="btn sec2" onclick="demoSheet()">${ic("grid")} Ver la demostración</button>`;
+  if (!CLOUD) return `<div class="login enter-tab">
+    <div class="brand"><i>${ic("qr", 26)}</i>MantenQR</div>
+    <p>Escanea el equipo, registra el mantenimiento y entrega el informe con fotos y firma en un minuto.</p>
+    ${installBanner()}
+    <div style="font-size:13px;color:#9FB4C4;margin:0 0 10px 4px">Entrar como (demostración)</div>
+    ${demoCards()}
+    <div style="text-align:center;font-size:12px;color:#8AA2B5;margin-top:10px">Modo demostración · el servidor de cuentas aún no está configurado</div></div>`;
+  const signup = S.authTab === "signup";
+  return `<div class="login scroll enter-tab">
+    <div class="brand"><i>${ic("qr", 26)}</i>MantenQR</div>
+    <p>Mantenimiento con código QR: checklist, fotos, firma e informe para tu cliente.</p>
+    ${installBanner()}
+    <div class="seg"><button class="${signup ? "" : "on"}" onclick="S.authTab='login';render()">Entrar</button><button class="${signup ? "on" : ""}" onclick="S.authTab='signup';render()">Crear cuenta</button></div>
+    ${signup ? `<div class="field"><label>Tu nombre</label><input class="input" id="l_nombre" autocomplete="name" placeholder="Nombre y apellido"></div>` : ""}
+    <div class="field"><label>Correo</label><input class="input" id="l_email" type="email" autocomplete="email" placeholder="tu@empresa.pe"></div>
+    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" placeholder="${signup ? "Mínimo 6 caracteres" : ""}" onkeydown="if(event.key==='Enter')$('#l_go').click()"></div>
+    <button class="btn pri" id="l_go" onclick="busy(this,${signup ? "doSignup" : "doLogin"})">${signup ? "Crear cuenta" : "Entrar"}</button>
+    ${signup ? "" : `<button class="link" onclick="busy(this,doForgot)">¿Olvidaste tu contraseña?</button>`}
+    ${demo}
+    <div style="text-align:center;font-size:11.5px;color:#7C95A8;margin-top:16px">v${esc(MANTENQR_VERSION)}</div></div>`;
+}
+function demoCards() {
+  return [["tecnico", "Técnico", "Agenda del día, checklist y firma", "scan"], ["admin", "Administrador", "Panel, agenda, clientes y equipos", "grid"], ["cliente", "Cliente", "Sus equipos e informes", "bldg"]]
+    .map(([r, t, d, i]) => `<button class="rolecard" onclick="enterDemo('${r}')"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${t}</div><div class="t2">${d}</div></div>${ic("chev", 18)}</button>`).join("");
+}
+function demoSheet() {
+  openSheet(`<h3 style="margin:0 0 4px">Demostración</h3><p class="t2" style="white-space:normal;margin:0 0 12px">Datos de ejemplo guardados solo en este navegador. Elige cómo verla:</p>
+    <div style="background:var(--navy);padding:12px;border-radius:18px">${demoCards()}</div>`);
+}
+function Onboarding() {
+  return `<div class="login scroll enter-tab">
+   <div class="brand"><i>${ic("qr", 26)}</i>Hola${S.nombre ? ", " + esc(S.nombre.split(" ")[0]) : ""}</div>
+   <p>Tu cuenta (${esc(S.email)}) está lista. ¿Cómo vas a usar MantenQR?</p>
+   <button class="rolecard" onclick="onbSheet('empresa')"><div class="ico">${ic("bldg")}</div><div class="grow"><div class="t1">Crear mi empresa</div><div class="t2" style="white-space:normal">Soy dueño o administrador de una empresa de mantenimiento</div></div>${ic("chev", 18)}</button>
+   <button class="rolecard" onclick="onbSheet('tecnico')"><div class="ico">${ic("scan")}</div><div class="grow"><div class="t1">Soy técnico</div><div class="t2" style="white-space:normal">Tengo el código de 6 letras que me dio mi empresa</div></div>${ic("chev", 18)}</button>
+   <button class="rolecard" onclick="onbSheet('cliente')"><div class="ico">${ic("doc")}</div><div class="grow"><div class="t1">Soy cliente</div><div class="t2" style="white-space:normal">Quiero ver los equipos e informes de mi local</div></div>${ic("chev", 18)}</button>
+   <button class="link" onclick="logout()">Cerrar sesión</button></div>`;
+}
+function onbSheet(t) {
+  const yo = `<div class="field"><label>Tu nombre</label><input class="input" id="o_yo" value="${esc(S.nombre)}"></div>`;
+  if (t === "empresa") openSheet(`<h3 style="margin:0 0 12px">Crear mi empresa</h3>
+    <div class="field"><label>Nombre de la empresa</label><input class="input" id="o_emp" placeholder="Ej.: Frío Técnico S.A.C."></div>
+    <div class="field"><label>RUC (opcional)</label><input class="input" id="o_ruc" inputmode="numeric" maxlength="11"></div>${yo}
+    <button class="btn pri" onclick="busy(this,crearEmpresa)">Crear empresa</button>`);
+  else openSheet(`<h3 style="margin:0 0 12px">${t === "tecnico" ? "Unirme como técnico" : "Acceso de cliente"}</h3>
+    <div class="field"><label>${t === "tecnico" ? "Código de la empresa (6 caracteres)" : "Código de cliente (8 caracteres)"}</label><input class="input" id="o_cod" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"></div>${yo}
+    <button class="btn pri" onclick="busy(this,()=>unirse('${t}'))">Continuar</button>`);
+}
+
+/* ================= pantallas ================= */
+const SCR = {};
+
+SCR.hoy = () => {
+  const hoy = iso(today());
+  const mine = DB.visitas.filter((v) => v.tecnico_id === S.uid && v.estado !== "cancelada" && (v.fecha === hoy || (v.fecha < hoy && v.estado === "pendiente")))
+    .sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.hora).localeCompare(String(b.hora)));
+  const hoyV = mine.filter((v) => v.fecha === hoy), done = hoyV.filter((v) => v.estado === "hecho").length;
+  const p = hoyV.length ? done / hoyV.length : 0, C = 2 * Math.PI * 26;
+  const venc = DB.equipos.filter((e) => e.activo !== false && estado(e).k === "bad" && !mine.some((v) => v.equipo_id === e.id)).sort((a, b) => estado(a).d - estado(b).d).slice(0, 5);
+  return { t: "Hoy", h: `
+  <div class="hero"><div class="row">
+   <div class="grow"><div class="sm">${fdate(today(), { weekday: "long", day: "numeric", month: "long" })}</div>
+    <div class="big">Hola, ${esc((S.nombre || "").split(" ")[0])}</div><div class="sm">${hoyV.length ? `${done} de ${hoyV.length} servicios de hoy completados` : "Sin visitas programadas para hoy"}</div>
+    <div class="netchip">${ic(navigator.onLine ? "wifi" : "off", 14)} ${navigator.onLine ? "En línea" : "Sin conexión: puedes seguir trabajando"}</div></div>
+   <svg class="ring" viewBox="0 0 64 64"><circle cx="32" cy="32" r="26" stroke="rgba(255,255,255,.18)" stroke-width="7" fill="none"/>
+    <circle cx="32" cy="32" r="26" stroke="#5FE0CF" stroke-width="7" fill="none" stroke-linecap="round" stroke-dasharray="${C}" stroke-dashoffset="${C * (1 - p)}" transform="rotate(-90 32 32)" style="transition:stroke-dashoffset .8s"/>
+    <text x="32" y="37" text-anchor="middle" font-size="15" font-weight="700" fill="#fff">${Math.round(p * 100)}%</text></svg></div></div>
+  <div class="sec">Mi agenda</div>
+  ${listOr(mine.map((v) => {
+    const e = eqById(v.equipo_id); if (!e) return "";
+    const hecho = v.estado === "hecho", atr = v.fecha < hoy;
+    return `<button class="item" onclick="go('equipo','${e.id}')">
+     <div style="width:50px;text-align:center"><div style="font-weight:700;font-size:15px">${esc(v.hora || "—")}</div>${atr ? `<div style="font-size:10.5px;color:var(--bad);font-weight:650">${fshort(v.fecha)}</div>` : ""}</div>
+     <div class="dot" style="background:${hecho ? "var(--ok)" : atr ? "var(--bad)" : "var(--warn)"}"></div>
+     <div class="grow"><div class="t1">${esc(tipoOf(e).n)} ${esc(e.capacidad || "")} · ${esc(e.codigo)}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${esc(e.ubicacion || "")}</div></div>
+     ${hecho ? `<span class="pill ok">${ic("check", 12, 3)} Hecho</span>` : `<span class="chev">${ic("chev", 18)}</span>`}</button>`;
+  }), "Tu administrador aún no te asignó visitas para hoy.<br>Puedes escanear cualquier equipo para registrar un servicio.")}
+  <div class="mt2"><button class="btn pri" onclick="tab('escanear')">${ic("scan")} Escanear equipo</button></div>
+  ${venc.length ? `<div class="sec">Preventivos vencidos</div><div class="card list">${venc.map((e) => eqItem(e)).join("")}</div>` : ""}` };
+};
+
+SCR.escanear = () => {
+  const camOK = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  const sample = DB.equipos[0];
+  return { t: "Escanear QR", h: `
+  <div class="cam" id="cam"><video id="vid" playsinline muted></video>
+   ${sample ? `<div class="fakeqr" id="fakeqr">${qrSvg(qrText(sample))}</div>` : ""}
+   <div class="frame"></div><div class="line"></div><div class="msg" id="cammsg">Toca «Usar cámara» y apunta al QR del equipo</div></div>
+  <div class="btns mt">${camOK ? `<button class="btn pri" onclick="startCam()">${ic("cam")} Usar cámara</button>` : ""}
+   <button class="btn sec2" onclick="manualCode()">${ic("qr")} Escribir código</button></div>
+  ${S.mode === "demo" ? `<div class="sec">Simular escaneo (demo)</div><div class="card list">${DB.equipos.slice(0, 4).map((e) => eqItem(e, `fakeScan('${e.id}')`)).join("")}</div>` : ""}`,
+  after() { cleanup = stopCam; if (S.mode !== "demo" && camOK && sessionStorage.getItem("mantenqr.cam") === "1") startCam(); } };
+};
+let stream = null, scanTimer = null;
+async function startCam() {
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" } });
+    const v = $("#vid"); if (!v) return stopCam();
+    v.srcObject = stream; await v.play(); const f = $("#fakeqr"); if (f) f.style.display = "none";
+    sessionStorage.setItem("mantenqr.cam", "1");
+    if (!("BarcodeDetector" in window)) { $("#cammsg").textContent = "Este navegador no lee QR: usa «Escribir código» o la cámara del teléfono"; return; }
+    const det = new BarcodeDetector({ formats: ["qr_code"] });
+    $("#cammsg").textContent = "Buscando código QR…";
+    const loop = async () => { if (!stream) return; try { const r = await det.detect(v); if (r.length) { handleCode(r[0].rawValue); return; } } catch (e) {} scanTimer = setTimeout(loop, 200); };
+    loop();
+  } catch (e) { sessionStorage.removeItem("mantenqr.cam"); toast("No se pudo abrir la cámara: revisa el permiso del navegador"); }
+}
+function stopCam() { clearTimeout(scanTimer); if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; } }
+function handleCode(raw) {
+  raw = String(raw || "").trim();
+  let e = null; const m = raw.match(/#\/e\/([\w-]+)/);
+  if (m) e = eqById(m[1]);
+  if (!e) { const c = raw.replace(/^MQR:/i, "").trim().toUpperCase(); e = DB.equipos.find((x) => String(x.codigo).toUpperCase() === c || x.id === raw); }
+  if (e) { stopCam(); if (navigator.vibrate) navigator.vibrate(40); go("equipo", e.id); }
+  else toast(m ? "Ese equipo no es de tu empresa o aún no se ha sincronizado" : "Código no reconocido: " + raw);
+}
+function fakeScan(id) { const l = $(".line"); if (l) l.style.animationDuration = ".6s"; $("#cammsg").textContent = "Leyendo…"; setTimeout(() => handleCode(qrText(eqById(id))), 600); }
+function manualCode() {
+  openSheet(`<h3 style="margin:0 0 12px">Código del equipo</h3>
+   <div class="field"><input class="input" id="mc" placeholder="Ej.: EQ-0003" autocapitalize="characters" onkeydown="if(event.key==='Enter'){closeSheet();handleCode(this.value)}"></div>
+   <button class="btn pri" onclick="const v=$('#mc').value;closeSheet();handleCode(v)">Buscar</button>`);
+  setTimeout(() => $("#mc") && $("#mc").focus(), 300);
+}
+
+SCR.equipos = () => {
+  const f = norm(S.filter);
+  const base = myEquipos();
+  const list = base.filter((e) => (S.cli === "all" || e.cliente_id === S.cli) && (!f || norm([e.codigo, e.marca, e.modelo, e.ubicacion, tipoOf(e).n, e.capacidad, cliById(e.cliente_id).nombre].join(" ")).includes(f)));
+  const clis = DB.clientes.filter((c) => base.some((e) => e.cliente_id === c.id));
+  return { t: "Equipos", right: isAdmin() ? `<button class="iconbtn" onclick="go('importar')" aria-label="Importar">${ic("upload", 20)}</button><button class="iconbtn" onclick="go('eqform')" aria-label="Nuevo equipo">${ic("plus", 22)}</button>` : "", h: `
+  <div class="search">${ic("scan", 18)}<input placeholder="Buscar por código, marca, ubicación…" value="${esc(S.filter)}" oninput="S.filter=this.value;filterEq()"></div>
+  ${clis.length > 1 ? `<div class="chips"><button class="chip ${S.cli === "all" ? "on" : ""}" onclick="S.cli='all';rerender()">Todos</button>
+   ${clis.map((c) => `<button class="chip ${S.cli === c.id ? "on" : ""}" onclick="S.cli='${c.id}';rerender()">${esc(c.nombre)}</button>`).join("")}</div>` : ""}
+  <div class="sec">${list.length} equipo${list.length === 1 ? "" : "s"}</div>
+  ${base.length ? listOr(list.map((e) => eqItem(e)), "Sin resultados") : `<div class="card pad" style="text-align:center"><p style="color:var(--muted);font-size:14px">Aún no hay equipos registrados.</p>
+   ${isAdmin() ? `<div class="btns"><button class="btn pri" onclick="go('eqform')">${ic("plus")} Agregar equipo</button><button class="btn sec2" onclick="go('importar')">${ic("sheet")} Desde Excel</button></div>` : ""}</div>`}` };
+};
+function filterEq() { const i0 = $(".search input"), pos = i0.selectionStart; rerender(); const i = $(".search input"); i.focus(); i.setSelectionRange(pos, pos); }
+
+SCR.equipo = (id) => {
+  const e = eqById(id);
+  if (!e) return { t: "Equipo", h: `<div class="empty">Equipo no encontrado</div>` };
+  const t = tipoOf(e), c = cliById(e.cliente_id), st = estado(e), h = srvOf(id);
+  const vis = DB.visitas.filter((v) => v.equipo_id === id && v.estado === "pendiente").sort((a, b) => a.fecha.localeCompare(b.fecha))[0];
+  return { t: e.codigo, right: isAdmin() ? `<button class="iconbtn" onclick="go('eqform','${id}')" aria-label="Editar">${ic("edit", 20)}</button><button class="iconbtn" onclick="go('etiqueta','${id}')" aria-label="Etiqueta QR">${ic("qr", 20)}</button>` : "", h: `
+  <div class="card pad"><div class="row"><div class="ico" style="width:52px;height:52px;border-radius:16px">${ic(t.icon, 26)}</div>
+   <div class="grow"><div class="t1" style="font-size:17px">${esc(t.n)} ${esc(e.capacidad || "")}</div><div class="t2">${esc([e.marca, e.modelo].filter(Boolean).join(" ") || "Marca no registrada")}</div></div></div>
+   <div class="row mt" style="justify-content:space-between;padding:10px 12px;border-radius:12px;background:${bgcolor[st.k]}">
+    <div style="font-size:13px"><b style="color:${color[st.k]}">${st.t}</b><div style="color:var(--muted);font-size:12px">${e.ultimo_servicio ? `Próximo preventivo: ${fdate(st.prox)} · ` : ""}cada ${e.frecuencia_meses} ${e.frecuencia_meses === 1 ? "mes" : "meses"}${vis ? ` · Visita: ${fshort(vis.fecha)} ${esc(vis.hora || "")}` : ""}</div></div>${ic("bell", 20)}</div>
+   <dl class="kv mt"><dt>Cliente</dt><dd>${esc(c.nombre)}</dd><dt>Ubicación</dt><dd>${esc(e.ubicacion || "—")}</dd><dt>Refrigerante</dt><dd>${esc(e.refrigerante || "—")}</dd><dt>Último servicio</dt><dd>${e.ultimo_servicio ? fdate(e.ultimo_servicio) : "—"}</dd>${e.notas ? `<dt>Notas</dt><dd>${esc(e.notas)}</dd>` : ""}</dl></div>
+  ${S.role !== "cliente" ? `<div class="mt"><button class="btn pri" onclick="startSrv('${id}')">${ic("check")} Registrar servicio</button></div>` : ""}
+  ${isAdmin() ? `<div class="mt"><button class="btn sec2" onclick="visitaForm('${id}')">${ic("cal")} Programar visita</button></div>` : ""}
+  <div class="sec">Historial · ${h.length} servicio${h.length === 1 ? "" : "s"}</div>
+  ${listOr(h.map(srvItem), "Sin servicios registrados")}
+  ${h.length > 1 && t.med[0] ? `<div class="sec">Tendencia · ${esc(MED[t.med[0]].l)}</div>${trend(h, t.med[0])}` : ""}` };
+};
+function trend(h, m) {
+  const pts = h.slice().reverse().filter((s) => s.mediciones && s.mediciones[m]); if (pts.length < 2) return "";
+  const vs = pts.map((s) => +s.mediciones[m]), mn = Math.min(...vs), mx = Math.max(...vs), rng = mx - mn || 1;
+  const W = 320, H = 80, x = (i) => 14 + i * (W - 28) / (pts.length - 1), y = (v) => H - 16 - (v - mn) / rng * (H - 36);
+  return `<div class="card pad"><svg viewBox="0 0 ${W} ${H}" width="100%">
+   <polyline fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-linejoin="round" points="${vs.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>
+   ${vs.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#fff" stroke="var(--teal)" stroke-width="2"/><text x="${x(i)}" y="${y(v) - 9}" font-size="10" text-anchor="middle" fill="#334">${v}</text><text x="${x(i)}" y="${H - 2}" font-size="9" text-anchor="middle" fill="#889">${fshort(pts[i].fecha)}</text>`).join("")}
+  </svg></div>`;
+}
+
+/* ----- formulario de equipo ----- */
+SCR.eqform = (id) => {
+  const e = id ? eqById(id) : { tipo: "split", frecuencia_meses: 3, cliente_id: S.cli !== "all" ? S.cli : "" };
+  if (!DB.clientes.length) return { t: "Nuevo equipo", h: `<div class="card pad" style="text-align:center"><p style="font-size:14px;color:var(--muted)">Primero registra al menos un cliente (el dueño del local donde están los equipos).</p><button class="btn pri" onclick="clienteForm()">${ic("plus")} Nuevo cliente</button></div>` };
+  const v = (k) => esc(e[k] ?? "");
+  return { t: id ? "Editar " + e.codigo : "Nuevo equipo", noTabs: true, h: `
+  <div class="field"><label>Cliente</label><select class="input" id="f_cliente_id">${DB.clientes.map((c) => `<option value="${c.id}" ${c.id === e.cliente_id ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}</select></div>
+  <div class="field"><label>Tipo de equipo</label><select class="input" id="f_tipo">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}" ${k === e.tipo ? "selected" : ""}>${esc(t.n)}</option>`).join("")}</select></div>
+  <div class="btns"><div class="field" style="flex:1"><label>Marca</label><input class="input" id="f_marca" value="${v("marca")}" placeholder="Midea"></div><div class="field" style="flex:1"><label>Modelo</label><input class="input" id="f_modelo" value="${v("modelo")}"></div></div>
+  <div class="btns"><div class="field" style="flex:1"><label>Capacidad</label><input class="input" id="f_capacidad" value="${v("capacidad")}" placeholder="18 000 BTU"></div><div class="field" style="flex:1"><label>Refrigerante</label><input class="input" id="f_refrigerante" value="${v("refrigerante")}" placeholder="R-410A"></div></div>
+  <div class="field"><label>Ubicación</label><input class="input" id="f_ubicacion" value="${v("ubicacion")}" placeholder="Piso 3 · Sala de reuniones"></div>
+  <div class="btns"><div class="field" style="flex:1"><label>Preventivo cada</label><select class="input" id="f_frecuencia_meses">${[1, 2, 3, 4, 6, 12].map((n) => `<option value="${n}" ${+e.frecuencia_meses === n ? "selected" : ""}>${n} ${n === 1 ? "mes" : "meses"}</option>`).join("")}</select></div>
+   <div class="field" style="flex:1"><label>Último servicio</label><input class="input" type="date" id="f_ultimo_servicio" value="${v("ultimo_servicio")}" max="${iso(today())}"></div></div>
+  <div class="field"><label>Código${id ? "" : " (vacío = automático)"}</label><input class="input" id="f_codigo" value="${v("codigo")}" placeholder="EQ-0001" autocapitalize="characters"></div>
+  <div class="field"><label>Notas</label><textarea class="input" id="f_notas">${v("notas")}</textarea></div>
+  <button class="btn pri mt" onclick="busy(this,()=>saveEq(${id ? `'${id}'` : "null"}))">${ic("check")} Guardar${id ? "" : " y generar QR"}</button>
+  ${id ? `<button class="btn danger mt" onclick="busy(this,()=>delEq('${id}'))">${ic("trash")} Eliminar equipo</button>` : ""}` };
+};
+async function saveEq(id) {
+  const g = (k) => $("#f_" + k).value.trim();
+  const row = { cliente_id: g("cliente_id"), tipo: g("tipo"), marca: g("marca") || null, modelo: g("modelo") || null, capacidad: g("capacidad") || null, refrigerante: g("refrigerante") || null, ubicacion: g("ubicacion") || null, frecuencia_meses: +g("frecuencia_meses"), ultimo_servicio: g("ultimo_servicio") || null, codigo: g("codigo").toUpperCase() || null, notas: g("notas") || null };
+  if (id) row.id = id;
+  const saved = await save("equipos", row);
+  S.stack.pop();
+  if (id) { render("pop"); toast("Cambios guardados"); } else { go("etiqueta", saved.id); toast("Equipo " + saved.codigo + " creado"); }
+}
+async function delEq(id) {
+  const n = srvOf(id).length;
+  if (!(await confirmar(`¿Eliminar ${eqById(id).codigo}?${n ? ` También se borrarán sus ${n} informes.` : ""}`, "Eliminar", true))) return;
+  await removeRow("equipos", id);
+  S.stack = S.stack.filter((x) => x.a !== id); if (!S.stack.length) S.stack = [{ n: "equipos" }];
+  render("pop"); toast("Equipo eliminado");
+}
+
+/* ----- registro de servicio ----- */
+function startSrv(id) {
+  const e = eqById(id), t = tipoOf(e);
+  S.draft = { id: uuid(), equipo_id: id, step: 0, tipo: "Preventivo", items: t.items.slice(), checks: t.items.map(() => false), med: {}, fotos: [], obs: "", firma: null, firmante: cliById(e.cliente_id).contacto || "" };
+  go("servicio", id);
+}
+const STEPS = ["Checklist", "Mediciones", "Fotos", "Firma"];
+SCR.servicio = (id) => {
+  const d = S.draft, e = eqById(id), t = tipoOf(e);
+  if (!d) { setTimeout(back); return { t: "", h: "" }; }
+  let body = "";
+  if (d.step === 0) {
+    const n = d.checks.filter(Boolean).length;
+    body = `<div class="tipo-chips">${TIPOS_SERVICIO.map((x) => `<button class="chip ${d.tipo === x ? "on" : ""}" onclick="S.draft.tipo='${x}';rerender()">${x}</button>`).join("")}</div>
+   <div class="row" style="justify-content:space-between;margin:0 4px 8px"><span class="sec" id="chkcount" style="margin:0">Tareas · ${n}/${d.checks.length}</span>
+    <button style="color:var(--teal);font-size:13px;font-weight:600" onclick="S.draft.checks=S.draft.checks.map(()=>true);rerender()">Marcar todo</button></div>
+   <div class="card">${d.items.map((it, i) => `<button class="chk ${d.checks[i] ? "on" : ""}" onclick="toggleChk(${i},this)"><span class="box">${ic("check", 14, 3.2)}</span><span>${esc(it)}</span></button>`).join("")}</div>
+   <button class="btn ghost mt" onclick="addTarea()">${ic("plus")} Agregar tarea</button>`;
+  } else if (d.step === 1) {
+    body = `<div class="meds">${t.med.map((m) => `<div class="card med"><label>${MED[m].l}</label><div class="iw">
+     <input inputmode="decimal" placeholder="—" value="${esc(d.med[m] || "")}" oninput="setMed('${m}',this.value)"><span>${MED[m].u}</span></div></div>`).join("")}</div>
+    <div id="dtbox" class="mt">${dtChip()}</div>
+    <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">El informe compara cada medición con el servicio anterior.</p>`;
+  } else if (d.step === 2) {
+    body = `<div class="fotos">${d.fotos.map((f, i) => `<div class="foto"><img src="${f.src}" alt=""><span class="lbl">${esc(f.lbl)}</span><button class="x" onclick="S.draft.fotos.splice(${i},1);rerender()">${ic("x", 14, 2.6)}</button></div>`).join("")}
+    <label class="foto add">${ic("cam", 26)}<div>Tomar foto<br><b>${d.fotos.length % 2 ? "Después" : "Antes"}</b></div>
+     <input type="file" accept="image/*" capture="environment" hidden onchange="addFoto(this)"></label>
+    <label class="foto add">${ic("upload", 24)}<div>Desde la galería</div><input type="file" accept="image/*" multiple hidden onchange="addFoto(this)"></label></div>
+    ${S.mode === "demo" ? `<button class="btn sec2 mt" onclick="sampleFoto()">${ic("plus")} Usar foto de ejemplo</button>` : ""}
+    <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">Las fotos se reducen para gastar pocos datos. Sin señal se guardan en el teléfono y se envían después.</p>`;
+  } else {
+    body = `<div class="field"><label>Observaciones y recomendaciones</label><textarea class="input" placeholder="Ej.: se recomienda cambiar capacitor…" oninput="S.draft.obs=this.value">${esc(d.obs)}</textarea></div>
+    <div class="field"><label>Nombre de quien recibe</label><input class="input" value="${esc(d.firmante)}" oninput="S.draft.firmante=this.value"></div>
+    <div class="field"><label style="display:flex;justify-content:space-between">Firma del cliente <a style="color:var(--teal);font-weight:600;cursor:pointer" onclick="clearFirma()">Borrar</a></label>
+    <canvas class="firma" id="firma"></canvas></div>`;
+  }
+  const last = d.step === 3;
+  return { t: STEPS[d.step], noTabs: true, h: `
+   <div class="t2" style="margin:0 4px 8px">${esc(e.codigo)} · ${esc(t.n)} ${esc(e.capacidad || "")} · ${esc(cliById(e.cliente_id).nombre)}</div>
+   <div class="steps">${STEPS.map((_, i) => `<div class="${i <= d.step ? "on" : ""}"></div>`).join("")}</div>
+   ${body}
+   <div class="btns mt2">${d.step > 0 ? `<button class="btn sec2" onclick="S.draft.step--;render('pop')">Atrás</button>` : `<button class="btn sec2" onclick="cancelSrv()">Cancelar</button>`}
+    <button class="btn pri" onclick="${last ? "busy(this,finishSrv)" : "S.draft.step++;render('push')"}">${last ? ic("doc") + " Guardar informe" : "Siguiente"}</button></div>`,
+   after() { if (d.step === 3) initFirma(); } };
+};
+async function cancelSrv() { if (await confirmar("¿Descartar este servicio? Se perderá lo que llenaste.", "Descartar", true)) { S.draft = null; back(); } }
+function toggleChk(i, el) { S.draft.checks[i] = !S.draft.checks[i]; el.classList.toggle("on"); $("#chkcount").textContent = `Tareas · ${S.draft.checks.filter(Boolean).length}/${S.draft.checks.length}`; }
+function addTarea() {
+  openSheet(`<h3 style="margin:0 0 12px">Agregar tarea</h3><div class="field"><input class="input" id="nt" placeholder="Ej.: Cambio de capacitor"></div>
+   <button class="btn pri" onclick="const v=$('#nt').value.trim();if(v){S.draft.items.push(v);S.draft.checks.push(true)}rerender()">Agregar</button>`);
+  setTimeout(() => $("#nt") && $("#nt").focus(), 300);
+}
+function setMed(m, v) { S.draft.med[m] = v.replace(",", "."); const b = $("#dtbox"); if (b) b.innerHTML = dtChip(); }
+function dtChip() {
+  const m = S.draft.med; let out = "";
+  const chip = (icon, titulo, ok, rango) => `<div class="card pad row mt"><div class="ico" style="background:${ok ? "var(--okbg)" : "var(--warnbg)"};color:${ok ? "var(--ok)" : "var(--warn)"}">${ic(icon)}</div>
+    <div class="grow"><div class="t1">${titulo}</div><div class="t2">${ok ? `Dentro del rango típico (${rango})` : `Fuera del rango típico (${rango}): revisar`}</div></div></div>`;
+  if (m.t_retorno && m.t_suministro) { const dt = Math.round((m.t_retorno - m.t_suministro) * 10) / 10; out += chip("gauge", `ΔT aire: ${dt} °C`, dt >= 8 && dt <= 14, "8 – 14 °C"); }
+  if (m.t_agua_in && m.t_agua_out) { const dt = Math.round((m.t_agua_in - m.t_agua_out) * 10) / 10; out += chip("drop", `ΔT agua helada: ${dt} °C`, dt >= 4 && dt <= 7, "4 – 7 °C"); }
+  return out;
+}
+function addFoto(inp) {
+  const files = [...(inp.files || [])]; if (!files.length) return;
+  let left = files.length;
+  files.forEach((f) => {
+    const img = new Image();
+    img.onload = () => {
+      const c = document.createElement("canvas"), k = Math.min(1, 1280 / Math.max(img.width, img.height));
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const x = c.getContext("2d"); x.drawImage(img, 0, 0, c.width, c.height);
+      const now = new Date(); x.font = `${Math.round(c.width / 40)}px sans-serif`; x.fillStyle = "rgba(0,0,0,.45)";
+      const txt = now.toLocaleString("es-PE"); const tw = x.measureText(txt).width;
+      x.fillRect(c.width - tw - 24, c.height - c.width / 40 - 18, tw + 16, c.width / 40 + 12); x.fillStyle = "#fff"; x.fillText(txt, c.width - tw - 16, c.height - 14);
+      S.draft.fotos.push({ src: c.toDataURL("image/jpeg", 0.72), lbl: S.draft.fotos.length % 2 ? "Después" : "Antes" });
+      URL.revokeObjectURL(img.src); if (--left === 0) rerender();
+    };
+    img.onerror = () => { if (--left === 0) rerender(); toast("No se pudo leer una imagen"); };
+    img.src = URL.createObjectURL(f);
+  });
+}
+function sampleFoto() {
+  const antes = S.draft.fotos.length % 2 === 0, c = document.createElement("canvas"); c.width = 640; c.height = 480; const x = c.getContext("2d");
+  const g = x.createLinearGradient(0, 0, 640, 480); g.addColorStop(0, antes ? "#8a7b66" : "#cfd8de"); g.addColorStop(1, antes ? "#4f463a" : "#93a4b0"); x.fillStyle = g; x.fillRect(0, 0, 640, 480);
+  x.fillStyle = antes ? "#3b342b" : "#eef3f6"; x.fillRect(120, 110, 400, 230);
+  x.strokeStyle = antes ? "#2b261f" : "#b9c6cf"; x.lineWidth = 6; for (let i = 0; i < 22; i++) { x.beginPath(); x.moveTo(140 + i * 17, 130); x.lineTo(140 + i * 17, 320); x.stroke(); }
+  if (antes) { x.fillStyle = "rgba(90,80,60,.6)"; for (let i = 0; i < 90; i++) { x.beginPath(); x.arc(140 + Math.random() * 360, 130 + Math.random() * 190, 3 + Math.random() * 7, 0, 7); x.fill(); } }
+  x.fillStyle = "rgba(0,0,0,.5)"; x.fillRect(0, 420, 640, 60); x.fillStyle = "#fff"; x.font = "bold 26px sans-serif"; x.fillText((antes ? "ANTES" : "DESPUÉS") + " · Serpentín (ejemplo)", 20, 460);
+  S.draft.fotos.push({ src: c.toDataURL("image/jpeg", 0.7), lbl: antes ? "Antes" : "Después" }); rerender();
+}
+function initFirma() {
+  const c = $("#firma"), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; c.width = r.width * dpr; c.height = r.height * dpr;
+  const x = c.getContext("2d"); x.scale(dpr, dpr); x.lineWidth = 2.4; x.lineCap = "round"; x.lineJoin = "round"; x.strokeStyle = "#0F2A44";
+  if (S.draft.firma) { const im = new Image(); im.onload = () => x.drawImage(im, 0, 0, r.width, r.height); im.src = S.draft.firma; }
+  else { x.fillStyle = "#B5C0C8"; x.font = "14px sans-serif"; x.textAlign = "center"; x.fillText("Firme aquí con el dedo o el mouse", r.width / 2, r.height / 2 + 5); }
+  let d = false, first = !S.draft.firma; const p = (e) => { const b = c.getBoundingClientRect(); return { x: e.clientX - b.left, y: e.clientY - b.top }; };
+  c.onpointerdown = (e) => { if (first) { x.clearRect(0, 0, r.width, r.height); first = false; } d = true; c.setPointerCapture(e.pointerId); const q = p(e); x.beginPath(); x.moveTo(q.x, q.y); };
+  c.onpointermove = (e) => { if (!d) return; const q = p(e); x.lineTo(q.x, q.y); x.stroke(); };
+  c.onpointerup = c.onpointercancel = () => { if (d) { d = false; S.draft.firma = c.toDataURL("image/png"); } };
+}
+function clearFirma() { S.draft.firma = null; rerender(); }
+async function finishSrv() {
+  const d = S.draft;
+  if (!d.firma && !(await confirmar("El cliente no ha firmado. ¿Guardar el informe sin firma?", "Guardar sin firma"))) return;
+  const now = new Date();
+  const s = { id: d.id, empresa_id: S.empresaId, equipo_id: d.equipo_id, tecnico_id: S.uid, tecnico_nombre: S.nombre, fecha: iso(today()), hora: now.toTimeString().slice(0, 5), tipo: d.tipo,
+    items: d.items, checks: d.checks, mediciones: Object.fromEntries(Object.entries(d.med).filter(([, v]) => v !== "")), observaciones: d.obs.trim() || "Sin observaciones.", firmante: d.firmante.trim(), firma: d.firma, fotos: d.fotos };
+  await saveServicio(s);
+  S.draft = null;
+  S.stack = [S.stack[0], { n: "informe", a: s.id }]; render("push");
+  toast(S.mode === "demo" ? "Informe generado" : navigator.onLine ? "Informe guardado; enviándolo…" : "Guardado en el teléfono: se enviará al recuperar señal");
+}
+
+/* ----- informe ----- */
+const urlCache = new Map();
+function reportHTML(s) {
+  const e = eqById(s.equipo_id) || { codigo: "?", tipo: "split" }, t = tipoOf(e), c = cliById(e.cliente_id), emp = DB.empresa || {};
+  const meds = [...new Set([...t.med, ...Object.keys(MED)])].filter((k) => s.mediciones && s.mediciones[k] != null && s.mediciones[k] !== "");
+  const prev = srvOf(e.id).filter((x) => x.id !== s.id && (x.fecha < s.fecha || (x.fecha === s.fecha && (x.numero || 1e9) < (s.numero || 1e9))))[0];
+  const items = s.items && s.items.length ? s.items : t.items;
+  return `<div class="rep">
+   <div class="top"><div><div class="logo"><i></i>${esc(emp.nombre || "")}</div><div style="color:#778;margin-top:3px">${emp.ruc ? "RUC " + esc(emp.ruc) : ""}${emp.telefono ? " · " + esc(emp.telefono) : ""}</div></div>
+    <div style="text-align:right"><h3>Informe de servicio ${esc(String(s.tipo || "").toLowerCase())}</h3><div><b>${infNum(s)}</b> · ${fdate(s.fecha)} ${esc(s.hora || "")}</div></div></div>
+   <div class="g2"><table><tr><th colspan="2">Cliente</th></tr><tr><td>Razón social</td><td>${esc(c.nombre)}</td></tr><tr><td>Dirección</td><td>${esc(c.direccion || "—")}</td></tr><tr><td>Contacto</td><td>${esc(c.contacto || "—")}</td></tr></table>
+    <table><tr><th colspan="2">Equipo ${esc(e.codigo)}</th></tr><tr><td>Tipo</td><td>${esc(t.n)} ${esc(e.capacidad || "")}</td></tr><tr><td>Marca / modelo</td><td>${esc([e.marca, e.modelo].filter(Boolean).join(" ") || "—")}</td></tr><tr><td>Ubicación</td><td>${esc(e.ubicacion || "—")}</td></tr><tr><td>Refrigerante</td><td>${esc(e.refrigerante || "—")}</td></tr></table></div>
+   <h4>Actividades realizadas</h4><table>${items.map((it, i) => `<tr><td>${esc(it)}</td><td style="width:70px">${s.checks && s.checks[i] ? '<span class="okc">✓ Hecho</span>' : '<span class="badc">✗ No</span>'}</td></tr>`).join("")}</table>
+   ${meds.length ? `<h4>Mediciones</h4><table><tr><th>Parámetro</th><th>Actual</th><th>Anterior</th></tr>${meds.map((k) => `<tr><td>${MED[k].l}</td><td><b>${esc(s.mediciones[k])} ${MED[k].u}</b></td><td>${prev && prev.mediciones && prev.mediciones[k] ? esc(prev.mediciones[k]) + " " + MED[k].u : "—"}</td></tr>`).join("")}</table>` : ""}
+   ${s.fotos && s.fotos.length ? `<h4>Registro fotográfico</h4><div class="ph">${s.fotos.map((f) => `<figure style="margin:0"><img ${f.src ? `src="${f.src}"` : `data-path="${esc(f.path)}" src="${urlCache.get(f.path) || "data:image/gif;base64,R0lGODlhAQABAAAAACw="}"`} alt=""><figcaption>${esc(f.lbl)}</figcaption></figure>`).join("")}</div>` : ""}
+   <h4>Observaciones</h4><div>${esc(s.observaciones || "—")}</div>
+   <div class="sign"><div>${esc(s.tecnico_nombre || "")}<br>Técnico responsable</div><div>${s.firma ? `<img src="${s.firma}" alt="">` : s.firma === undefined ? `<i style="color:#9aa">…</i><br>` : `<i style="color:#9aa">Sin firma</i><br>`}${esc(s.firmante || "")}<br>Recibido por el cliente</div></div>
+   <div class="foot"><div>Próximo mantenimiento preventivo: <b>${fdate(addMonths(parseISO(s.fecha), e.frecuencia_meses || 3))}</b><br>Escanee el QR para ver el historial completo del equipo.<br>Generado con MantenQR</div>${qrSvg(qrText(e))}</div></div>`;
+}
+async function hydrate(root) {
+  if (S.mode !== "cloud") return;
+  const imgs = [...root.querySelectorAll("img[data-path]")];
+  const need = [...new Set(imgs.map((i) => i.dataset.path).filter((p) => !urlCache.has(p)))];
+  if (need.length && navigator.onLine) {
+    const { data } = await sb.storage.from("evidencias").createSignedUrls(need, 3600 * 6);
+    (data || []).forEach((d) => { if (d.signedUrl) urlCache.set(d.path, d.signedUrl); });
+  }
+  imgs.forEach((i) => { const u = urlCache.get(i.dataset.path); if (u) i.src = u; });
+  await Promise.all(imgs.map((i) => (i.complete ? 0 : new Promise((r) => { i.onload = i.onerror = r; setTimeout(r, 8000); }))));
+}
+async function loadFirma(s) {
+  if (S.mode !== "cloud" || s._pending || s.firma !== undefined || !navigator.onLine) return false;
+  const { data } = await sb.from("servicios").select("firma").eq("id", s.id).single();
+  const x = DB.servicios.find((y) => y.id === s.id); if (x) x.firma = data ? data.firma : null;
+  return true;
+}
+SCR.informe = (id) => {
+  const s = srvById(id);
+  if (!s) return { t: "Informe", h: `<div class="empty">Informe no encontrado</div>` };
+  return { t: infNum(s), h: `
+   ${s._pending ? `<div class="card pad row" style="background:var(--warnbg);margin-bottom:12px">${ic(navigator.onLine ? "refresh" : "off")}<div class="grow" style="font-size:13px">Guardado en este teléfono. ${navigator.onLine ? "Se está enviando…" : "Se enviará cuando haya señal."} El número se asigna al sincronizar.</div></div>` : ""}
+   <div class="rep-wrap" id="repwrap">${reportHTML(s)}</div>
+   <div class="btns mt"><button class="btn pri" onclick="busy(this,()=>printRep('${id}'))">${ic("dl")} Descargar PDF</button>
+    <button class="btn sec2" onclick="shareRep('${id}')">${ic("share")} Compartir</button></div>`,
+   after() {
+     const w = $("#repwrap"); hydrate(w).catch(() => {});
+     loadFirma(s).then((ch) => { const cur = S.stack[S.stack.length - 1]; if (ch && cur.n === "informe" && cur.a === id) { w.innerHTML = reportHTML(srvById(id)); hydrate(w).catch(() => {}); } }).catch(() => {});
+   } };
+};
+async function printRep(id) {
+  const s = srvById(id); await loadFirma(s).catch(() => {});
+  const pa = $("#print-area"); pa.innerHTML = reportHTML(srvById(id));
+  await hydrate(pa).catch(() => {});
+  window.print();
+}
+function shareRep(id) {
+  const s = srvById(id), e = eqById(s.equipo_id) || {};
+  const txt = `Informe ${infNum(s)} · ${tipoOf(e).n} ${e.capacidad || ""} (${e.codigo}) · ${cliById(e.cliente_id).nombre} · ${fdate(s.fecha)}` + (S.mode === "cloud" && !s._pending ? `\nVer informe: ${APP_URL}#/i/${s.id}` : "");
+  compartir("Informe " + infNum(s), txt);
+}
+
+SCR.historial = () => {
+  const f = norm(S.srvFilter);
+  const l = allSrv().filter((s) => { if (!f) return true; const e = eqById(s.equipo_id) || {}; return norm([infNum(s), e.codigo, cliById(e.cliente_id).nombre, s.tecnico_nombre, e.ubicacion].join(" ")).includes(f); }).sort(sortSrv).slice(0, 200);
+  return { t: "Informes", h: `
+   ${DB.outbox.length ? `<div class="card pad row" style="margin-bottom:12px"><div class="ico" style="background:var(--warnbg);color:var(--warn)">${ic("refresh")}</div><div class="grow"><div class="t1">${DB.outbox.length} por enviar</div><div class="t2" style="white-space:normal">${S.syncErr ? esc(S.syncErr) : navigator.onLine ? "Se envían solos" : "Sin conexión: se enviarán solos"}</div></div><button class="btn sm pri" onclick="busy(this,()=>sync(true))">Enviar</button></div>` : ""}
+   <div class="search">${ic("doc", 18)}<input placeholder="Buscar por N.º, equipo, cliente, técnico…" value="${esc(S.srvFilter)}" oninput="S.srvFilter=this.value;filterSrv()"></div><div class="mt"></div>
+   ${listOr(l.map(srvItem), "Aún no hay informes")}` };
+};
+function filterSrv() { const i0 = $(".search input"), pos = i0.selectionStart; rerender(); const i = $(".search input"); i.focus(); i.setSelectionRange(pos, pos); }
+
+/* ----- administrador ----- */
+SCR.panel = () => {
+  const T = today(), mes = iso(T).slice(0, 7), srv = allSrv(), eqs = DB.equipos.filter((e) => e.activo !== false);
+  const delMes = srv.filter((s) => s.fecha.startsWith(mes)).length;
+  const est = eqs.map(estado), venc = est.filter((x) => x.k === "bad").length, prox = est.filter((x) => x.k === "warn").length, sinh = est.filter((x) => x.k === "info").length;
+  const cumpl = eqs.length ? Math.round(100 * (eqs.length - venc - sinh) / eqs.length) : 0;
+  const weeks = [...Array(6)].map((_, i) => { const a = addDays(T, -7 * (5 - i) - 6), b = addDays(T, -7 * (5 - i)); return { l: fshort(b), n: srv.filter((s) => { const d = parseISO(s.fecha); return d >= a && d <= b; }).length }; });
+  const mx = Math.max(1, ...weeks.map((w) => w.n));
+  const urg = eqs.filter((e) => estado(e).k === "bad" || estado(e).k === "warn").sort((a, b) => estado(a).d - estado(b).d).slice(0, 8);
+  const hoy = iso(T), tecs = DB.miembros.filter((m) => m.activo);
+  if (!eqs.length) return { t: "Panel", h: `
+   <div class="hero"><div class="sm">${esc(DB.empresa ? DB.empresa.nombre : "")}</div><div class="big">Bienvenido a MantenQR</div><div class="sm">Configura tu empresa en 3 pasos</div></div>
+   <div class="card list mt">
+    ${[["1. Registra tus clientes", "Los locales donde atiendes equipos", "bldg", "go('clientes')", DB.clientes.length], ["2. Carga los equipos", "Uno por uno o desde Excel", "box", "go('importar')", eqs.length], ["3. Invita a tus técnicos", "Comparte el código de tu empresa", "team", "go('tecnicos')", tecs.length > 1]]
+      .map(([a, b, i, f, done]) => `<button class="item" onclick="${f}"><div class="ico" style="${done ? "background:var(--okbg);color:var(--ok)" : ""}">${ic(done ? "check" : i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}</div>` };
+  return { t: "Panel", right: `<button class="iconbtn" onclick="busy(this,()=>refresh())" aria-label="Actualizar">${ic("refresh", 20)}</button>`, h: `
+  <div class="hero"><div class="sm">${esc(DB.empresa ? DB.empresa.nombre : "")}</div><div class="big">${cumpl}% al día</div><div class="sm">de los equipos tienen su preventivo vigente</div></div>
+  <div class="kpis mt">
+   <div class="card kpi"><div class="n">${delMes}</div><div class="l">Informes este mes</div></div>
+   <div class="card kpi" onclick="tab('agenda')" style="cursor:pointer"><div class="n" style="color:var(--bad)">${venc}</div><div class="l">Preventivos vencidos</div></div>
+   <div class="card kpi" onclick="tab('agenda')" style="cursor:pointer"><div class="n" style="color:var(--warn)">${prox}</div><div class="l">Vencen en 14 días</div></div>
+   <div class="card kpi"><div class="n">${eqs.length}</div><div class="l">Equipos en ${DB.clientes.length} cliente${DB.clientes.length === 1 ? "" : "s"}</div></div></div>
+  <div class="sec">Informes por semana</div>
+  <div class="card pad"><div class="bars">${weeks.map((w) => `<div><span style="font-weight:650;color:var(--ink)">${w.n}</span><b style="height:${w.n / mx * 62 + 3}px"></b>${w.l}</div>`).join("")}</div></div>
+  <div class="sec">Requieren atención</div>
+  ${listOr(urg.map((e) => eqItem(e)), "Todo al día")}
+  <div class="sec">Técnicos hoy</div>
+  ${listOr(tecs.map((t) => { const v = DB.visitas.filter((x) => x.tecnico_id === t.user_id && x.fecha === hoy && x.estado !== "cancelada"), h = v.filter((x) => x.estado === "hecho").length;
+    return `<div class="item"><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px">${esc(iniciales(t.nombre))}</div><div class="grow"><div class="t1">${esc(t.nombre)}</div><div class="t2">${v.length ? `${h}/${v.length} visitas de hoy` : "Sin visitas hoy"}</div></div>${v.length ? `<span class="pill ${h === v.length ? "ok" : "warn"}">${h === v.length ? "Completo" : "En curso"}</span>` : ""}</div>`; }), "Sin técnicos")}` };
+};
+SCR.agenda = () => {
+  const T = today(), hoy = iso(T), lim = addDays(T, 30);
+  const prog = DB.visitas.filter((v) => v.estado === "pendiente" && eqById(v.equipo_id)).sort((a, b) => a.fecha.localeCompare(b.fecha) || String(a.hora).localeCompare(String(b.hora)));
+  const porProg = DB.equipos.filter((e) => e.activo !== false && estado(e).prox <= lim && !prog.some((v) => v.equipo_id === e.id)).sort((a, b) => estado(a).d - estado(b).d);
+  const byDay = {}; prog.forEach((v) => (byDay[v.fecha < hoy ? "atrasadas" : v.fecha] ||= []).push(v));
+  const dayTitle = (k) => (k === "atrasadas" ? "Atrasadas" : k === hoy ? "Hoy" : fdate(k, { weekday: "long", day: "numeric", month: "long" }));
+  return { t: "Agenda", h: `
+   <div class="sec">Visitas programadas</div>
+   ${prog.length ? Object.keys(byDay).sort((a, b) => (a === "atrasadas" ? -1 : b === "atrasadas" ? 1 : a.localeCompare(b))).map((k) => `<div class="t2" style="margin:12px 6px 6px;font-weight:650;text-transform:capitalize;color:${k === "atrasadas" ? "var(--bad)" : "var(--muted)"}">${dayTitle(k)}</div>
+     <div class="card list">${byDay[k].map((v) => { const e = eqById(v.equipo_id), m = miembro(v.tecnico_id);
+       return `<button class="item" onclick="visitaSheet('${v.id}')"><div style="width:46px;font-weight:700;font-size:14px;text-align:center">${esc(v.hora || "—")}</div>
+        <div class="grow"><div class="t1">${esc(e.codigo)} · ${esc(tipoOf(e).n)} ${esc(e.capacidad || "")}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${esc(m ? m.nombre : "Sin técnico")}${k === "atrasadas" ? " · " + fshort(v.fecha) : ""}</div></div><span class="chev">${ic("chev", 18)}</span></button>`; }).join("")}</div>`).join("") : `<div class="card"><div class="empty">No hay visitas programadas</div></div>`}
+   <div class="sec">Por programar (próximos 30 días)</div>
+   ${listOr(porProg.map((e) => { const st = estado(e); return `<div class="item"><div class="dot" style="background:${color[st.k]}"></div>
+     <div class="grow" onclick="go('equipo','${e.id}')" style="cursor:pointer"><div class="t1">${esc(e.codigo)} · ${esc(tipoOf(e).n)} ${esc(e.capacidad || "")}</div><div class="t2">${esc(cliById(e.cliente_id).nombre)} · ${st.k === "ok" ? fdate(st.prox) : st.t}</div></div>
+     <button class="pill info" onclick="visitaForm('${e.id}')">Programar</button></div>`; }), "Nada pendiente en los próximos 30 días")}` };
+};
+function visitaForm(eqId, visitaId) {
+  const e = eqById(eqId), v = visitaId ? DB.visitas.find((x) => x.id === visitaId) : null;
+  const tecs = DB.miembros.filter((m) => m.activo);
+  const st = estado(e), def = v ? v.fecha : iso(st.prox > today() ? st.prox : today());
+  openSheet(`<h3 style="margin:0 0 4px">${v ? "Reprogramar" : "Programar"} ${esc(e.codigo)}</h3><div class="t2" style="margin-bottom:12px">${esc(tipoOf(e).n)} ${esc(e.capacidad || "")} · ${esc(cliById(e.cliente_id).nombre)}</div>
+   <div class="field"><label>Técnico</label><select class="input" id="v_tec">${tecs.map((t) => `<option value="${t.user_id}" ${v && v.tecnico_id === t.user_id ? "selected" : ""}>${esc(t.nombre)}${t.rol === "admin" ? " (admin)" : ""}</option>`).join("")}</select></div>
+   <div class="btns"><div class="field" style="flex:1"><label>Fecha</label><input class="input" type="date" id="v_fecha" value="${def}"></div><div class="field" style="flex:1"><label>Hora</label><input class="input" type="time" id="v_hora" value="${esc(v ? v.hora : "09:00")}"></div></div>
+   <button class="btn pri" onclick="busy(this,()=>saveVisita('${eqId}',${v ? `'${v.id}'` : "null"}))">${ic("check")} Guardar</button>`);
+}
+async function saveVisita(eqId, id) {
+  const row = { equipo_id: eqId, tecnico_id: $("#v_tec").value, fecha: $("#v_fecha").value, hora: $("#v_hora").value, estado: "pendiente" };
+  if (!row.fecha) return toast("Elige una fecha");
+  if (id) row.id = id;
+  await save("visitas", row);
+  closeSheet(); rerender(); toast("Visita programada para " + (miembro(row.tecnico_id) || {}).nombre);
+}
+function visitaSheet(id) {
+  const v = DB.visitas.find((x) => x.id === id), e = eqById(v.equipo_id);
+  openSheet(`<h3 style="margin:0 0 4px">${esc(e.codigo)} · ${fdate(v.fecha)} ${esc(v.hora || "")}</h3><div class="t2" style="margin-bottom:14px">${esc(cliById(e.cliente_id).nombre)} · ${esc((miembro(v.tecnico_id) || {}).nombre || "Sin técnico")}</div>
+   <div class="card list"><button class="item" onclick="go('equipo','${e.id}')"><div class="ico">${ic("box")}</div><div class="grow"><div class="t1">Ver equipo</div></div></button>
+    <button class="item" onclick="visitaForm('${e.id}','${id}')"><div class="ico">${ic("cal")}</div><div class="grow"><div class="t1">Reprogramar o cambiar técnico</div></div></button>
+    <button class="item" onclick="busy(this,()=>delVisita('${id}'))"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("trash")}</div><div class="grow"><div class="t1">Cancelar visita</div></div></button></div>`);
+}
+async function delVisita(id) { await removeRow("visitas", id); closeSheet(); rerender(); toast("Visita cancelada"); }
+
+SCR.mas = () => ({ t: "Más", h: `
+  <div class="card list">
+   ${[["Clientes", `${DB.clientes.length} cliente${DB.clientes.length === 1 ? "" : "s"} · acceso al portal`, "bldg", "go('clientes')"],
+      ["Técnicos", `${DB.miembros.filter((m) => m.activo).length} persona(s) · código de invitación`, "team", "go('tecnicos')"],
+      ["Importar equipos desde Excel", "Carga masiva con plantilla", "sheet", "go('importar')"],
+      ["Imprimir etiquetas QR", "Hoja A4 lista para pegar", "print", "go('etiquetas')"],
+      ["Exportar informes a Excel", "Todos los servicios registrados", "dl", "busy(this,exportar)"],
+      ["Datos de la empresa", "Nombre, RUC y teléfono del informe", "edit", "go('empresa')"],
+      ["Plantillas de checklist", `${Object.keys(TIPOS).length} tipos de equipo`, "check", "go('plantillas')"]]
+     .map(([a, b, i, f]) => `<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}
+  </div>
+  <div class="card list mt">${installItem()}${cuentaItems()}</div>` });
+function cuentaItems() {
+  return S.mode === "demo"
+    ? `<button class="item" onclick="logout()"><div class="ico">${ic("swap")}</div><div class="grow"><div class="t1">Cambiar de rol / salir de la demo</div><div class="t2">Ver como técnico, administrador o cliente</div></div></button>
+       <button class="item" onclick="resetDemo()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("refresh")}</div><div class="grow"><div class="t1">Reiniciar datos de demo</div></div></button>`
+    : `<button class="item" onclick="busy(this,()=>refresh())"><div class="ico">${ic("refresh")}</div><div class="grow"><div class="t1">Actualizar datos</div><div class="t2">Última carga: ${S.lastLoad ? new Date(S.lastLoad).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }) : "—"}</div></div></button>
+       <button class="item" onclick="askNewPassword()"><div class="ico">${ic("key")}</div><div class="grow"><div class="t1">Cambiar contraseña</div></div></button>
+       <button class="item" onclick="logout()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("logout")}</div><div class="grow"><div class="t1">Cerrar sesión</div><div class="t2">${esc(S.email)}</div></div></button>`;
+}
+function resetDemo() { localStorage.removeItem(DEMO_KEY); enterDemo(S.role); toast("Datos de demo reiniciados"); }
+
+SCR.clientes = () => ({ t: "Clientes", right: `<button class="iconbtn" onclick="clienteForm()" aria-label="Nuevo">${ic("plus", 22)}</button>`, h:
+  listOr(DB.clientes.map((c) => `<button class="item" onclick="go('cliente','${c.id}')"><div class="ico">${ic("bldg")}</div>
+   <div class="grow"><div class="t1">${esc(c.nombre)}</div><div class="t2">${DB.equipos.filter((e) => e.cliente_id === c.id).length} equipos${c.contacto ? " · " + esc(c.contacto) : ""}</div></div><span class="chev">${ic("chev", 18)}</span></button>`),
+   `Aún no hay clientes.<br><br><button class="btn pri" style="width:auto;margin:0 auto" onclick="clienteForm()">${ic("plus")} Nuevo cliente</button>`) });
+SCR.cliente = (id) => {
+  const c = DB.clientes.find((x) => x.id === id); if (!c) return { t: "Cliente", h: `<div class="empty">No encontrado</div>` };
+  const n = DB.equipos.filter((e) => e.cliente_id === id).length;
+  return { t: c.nombre, right: `<button class="iconbtn" onclick="clienteForm('${id}')" aria-label="Editar">${ic("edit", 20)}</button>`, h: `
+   <div class="card pad"><dl class="kv"><dt>RUC</dt><dd>${esc(c.ruc || "—")}</dd><dt>Dirección</dt><dd>${esc(c.direccion || "—")}</dd><dt>Contacto</dt><dd>${esc(c.contacto || "—")}</dd><dt>Teléfono</dt><dd>${esc(c.telefono || "—")}</dd><dt>Correo</dt><dd>${esc(c.email || "—")}</dd></dl></div>
+   <div class="btns mt"><button class="btn sec2" onclick="S.cli='${id}';S.filter='';go('equipos')">${ic("box")} ${n} equipos</button><button class="btn sec2" onclick="S.cli='${id}';S.filter='';go('eqform')">${ic("plus")} Equipo</button></div>
+   <div class="sec">Portal del cliente</div>
+   <div class="card pad"><p style="font-size:13.5px;color:var(--muted);margin:0 0 4px">Con este código tu cliente crea su cuenta y ve sus equipos e informes (sin poder modificar nada):</p>
+    <div class="bigcode">${esc(c.codigo_portal)}</div>
+    <button class="btn pri" onclick="invitarCliente('${id}')">${ic("share")} Enviar invitación</button></div>
+   <button class="btn danger mt2" onclick="busy(this,()=>delCliente('${id}'))">${ic("trash")} Eliminar cliente</button>` };
+};
+function invitarCliente(id) {
+  const c = DB.clientes.find((x) => x.id === id);
+  compartir("Acceso a MantenQR", `Hola${c.contacto ? " " + c.contacto : ""}: desde ahora puedes ver el estado y los informes de mantenimiento de tus equipos en MantenQR.\n1. Abre ${APP_URL}\n2. Crea tu cuenta con tu correo.\n3. Elige «Soy cliente» y escribe el código: ${c.codigo_portal}\n— ${DB.empresa ? DB.empresa.nombre : ""}`);
+}
+function clienteForm(id) {
+  const c = id ? DB.clientes.find((x) => x.id === id) : {}; const v = (k) => esc(c[k] || "");
+  openSheet(`<h3 style="margin:0 0 12px">${id ? "Editar cliente" : "Nuevo cliente"}</h3>
+   <div class="field"><label>Nombre o razón social</label><input class="input" id="c_nombre" value="${v("nombre")}" placeholder="Clínica San Juan"></div>
+   <div class="btns"><div class="field" style="flex:1"><label>RUC</label><input class="input" id="c_ruc" value="${v("ruc")}" inputmode="numeric" maxlength="11"></div><div class="field" style="flex:1"><label>Teléfono</label><input class="input" id="c_telefono" value="${v("telefono")}" inputmode="tel"></div></div>
+   <div class="field"><label>Dirección</label><input class="input" id="c_direccion" value="${v("direccion")}"></div>
+   <div class="field"><label>Persona de contacto</label><input class="input" id="c_contacto" value="${v("contacto")}" placeholder="Ing. Rosa Quispe"></div>
+   <div class="field"><label>Correo</label><input class="input" id="c_email" value="${v("email")}" type="email"></div>
+   <button class="btn pri" onclick="busy(this,()=>saveCliente(${id ? `'${id}'` : "null"}))">${ic("check")} Guardar</button>`);
+}
+async function saveCliente(id) {
+  const g = (k) => $("#c_" + k).value.trim() || null;
+  const row = { nombre: g("nombre"), ruc: g("ruc"), telefono: g("telefono"), direccion: g("direccion"), contacto: g("contacto"), email: g("email") };
+  if (!row.nombre) return toast("Escribe el nombre del cliente");
+  if (id) row.id = id;
+  const c = await save("clientes", row);
+  closeSheet();
+  const cur = S.stack[S.stack.length - 1];
+  if (!id && cur.n !== "eqform") go("cliente", c.id); else rerender();
+  toast(id ? "Cliente actualizado" : "Cliente creado");
+}
+async function delCliente(id) {
+  if (DB.equipos.some((e) => e.cliente_id === id)) return toast("Primero elimina o mueve los equipos de este cliente");
+  if (!(await confirmar("¿Eliminar este cliente?", "Eliminar", true))) return;
+  await removeRow("clientes", id); S.stack.pop(); render("pop"); toast("Cliente eliminado");
+}
+
+SCR.tecnicos = () => ({ t: "Técnicos", h: `
+  <div class="card pad"><p style="font-size:13.5px;color:var(--muted);margin:0 0 4px">Código para que tus técnicos se unan a <b>${esc(DB.empresa ? DB.empresa.nombre : "")}</b>:</p>
+   <div class="bigcode" id="codtec">${S.mode === "demo" ? esc(DB.empresa.codigo_tecnicos) : `<span class="spin" style="width:22px;height:22px;color:var(--muted)"></span>`}</div>
+   <div class="btns"><button class="btn pri" onclick="invitarTecnico()">${ic("share")} Invitar</button><button class="btn sec2" onclick="busy(this,nuevoCodigo)">${ic("refresh")} Nuevo código</button></div>
+   <p style="font-size:12px;color:var(--muted);margin:10px 2px 0">Genera un código nuevo si alguien que ya no trabaja contigo lo conoce. Los técnicos ya unidos no se ven afectados.</p></div>
+  <div class="sec">Equipo</div>
+  ${listOr(DB.miembros.map((m) => `<button class="item" onclick="miembroSheet('${m.user_id}')" ${m.user_id === S.uid ? "disabled" : ""}><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px;${m.activo ? "" : "opacity:.4"}">${esc(iniciales(m.nombre))}</div>
+   <div class="grow"><div class="t1" style="${m.activo ? "" : "opacity:.5"}">${esc(m.nombre)}${m.user_id === S.uid ? " (tú)" : ""}</div><div class="t2">${m.rol === "admin" ? "Administrador" : "Técnico"} · ${allSrv().filter((s) => s.tecnico_id === m.user_id).length} informes</div></div>
+   ${m.activo ? "" : `<span class="pill bad">Sin acceso</span>`}</button>`), "Sin miembros")}`,
+  after() { if (S.mode === "cloud") sb.rpc("codigo_tecnicos", { emp: S.empresaId }).then(({ data, error }) => { const el = $("#codtec"); if (el) el.textContent = error ? "—" : data; S.codTec = data; }); } });
+function invitarTecnico() {
+  const cod = S.mode === "demo" ? DB.empresa.codigo_tecnicos : S.codTec;
+  if (!cod) return toast("Espera a que cargue el código");
+  compartir("Únete a MantenQR", `Hola: para registrar tus servicios en MantenQR:\n1. Abre ${APP_URL} (puedes instalarla como app).\n2. Crea tu cuenta con tu correo.\n3. Elige «Soy técnico» y escribe el código: ${cod}\n— ${DB.empresa ? DB.empresa.nombre : ""}`);
+}
+async function nuevoCodigo() {
+  if (!(await confirmar("¿Generar un código nuevo? El anterior dejará de funcionar para nuevas personas.", "Generar"))) return;
+  if (S.mode === "demo") { DB.empresa.codigo_tecnicos = uuid().slice(0, 6).toUpperCase(); saveDemo(); rerender(); return; }
+  const { data, error } = await sb.rpc("nuevo_codigo_tecnicos", { emp: S.empresaId }); if (error) throw error;
+  S.codTec = data; const el = $("#codtec"); if (el) el.textContent = data; toast("Código nuevo listo");
+}
+function miembroSheet(uid) {
+  const m = miembro(uid);
+  openSheet(`<h3 style="margin:0 0 12px">${esc(m.nombre)}</h3>
+   <div class="card list">
+    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{rol:'${m.rol === "admin" ? "tecnico" : "admin"}'}))"><div class="ico">${ic("swap")}</div><div class="grow"><div class="t1">${m.rol === "admin" ? "Pasar a técnico" : "Hacer administrador"}</div><div class="t2">${m.rol === "admin" ? "Ya no podrá editar clientes ni equipos" : "Podrá editar clientes, equipos y agenda"}</div></div></button>
+    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{activo:${!m.activo}}))"><div class="ico" style="${m.activo ? "background:var(--badbg);color:var(--bad)" : ""}">${ic(m.activo ? "x" : "check")}</div><div class="grow"><div class="t1">${m.activo ? "Quitar acceso" : "Devolver acceso"}</div><div class="t2">${m.activo ? "Sus informes se conservan" : ""}</div></div></button></div>`);
+}
+async function setMiembro(uid, patch) {
+  if (S.mode === "cloud") { needOnline(); const { error } = await sb.from("miembros").update(patch).eq("empresa_id", S.empresaId).eq("user_id", uid); if (error) throw error; }
+  Object.assign(miembro(uid), patch); await persist(); closeSheet(); rerender(); toast("Cambios guardados");
+}
+
+SCR.empresa = () => { const e = DB.empresa || {}; const v = (k) => esc(e[k] || ""); return { t: "Datos de la empresa", h: `
+  <p style="font-size:13px;color:var(--muted);margin:0 4px 12px">Estos datos aparecen en la cabecera de cada informe.</p>
+  <div class="field"><label>Nombre o razón social</label><input class="input" id="e_nombre" value="${v("nombre")}"></div>
+  <div class="field"><label>RUC</label><input class="input" id="e_ruc" value="${v("ruc")}" inputmode="numeric" maxlength="11"></div>
+  <div class="field"><label>Teléfono</label><input class="input" id="e_telefono" value="${v("telefono")}" inputmode="tel"></div>
+  <div class="field"><label>Correo</label><input class="input" id="e_email" value="${v("email")}" type="email"></div>
+  <button class="btn pri mt" onclick="busy(this,saveEmpresa)">${ic("check")} Guardar</button>` }; };
+async function saveEmpresa() {
+  const g = (k) => $("#e_" + k).value.trim() || null;
+  const row = { nombre: g("nombre"), ruc: g("ruc"), telefono: g("telefono"), email: g("email") };
+  if (!row.nombre) return toast("El nombre es obligatorio");
+  if (S.mode === "cloud") { needOnline(); const { error } = await sb.from("empresas").update(row).eq("id", S.empresaId); if (error) throw error; }
+  Object.assign(DB.empresa, row); await persist(); back(); toast("Datos guardados");
+}
+SCR.plantillas = () => ({ t: "Plantillas", h: `<p style="font-size:13px;color:var(--muted);margin:0 4px">En cada servicio el técnico puede agregar tareas extra. Plantillas editables: próximamente.</p>` + Object.values(TIPOS).map((t) => `<div class="sec">${esc(t.n)}</div><div class="card pad" style="font-size:14px;line-height:1.7">
+   ${t.items.map((i) => "• " + esc(i)).join("<br>")}<div class="t2" style="margin-top:6px;white-space:normal">Mediciones: ${t.med.map((m) => MED[m].l).join(", ")}</div></div>`).join("") });
+
+/* ----- etiquetas QR ----- */
+function labelHTML(e) {
+  return `<div class="label"><div style="font-size:10px;font-weight:700;color:var(--teal);letter-spacing:.06em">${esc((DB.empresa ? DB.empresa.nombre : "").toUpperCase())}</div>
+   <div class="q">${qrSvg(qrText(e))}</div><div class="code">${esc(e.codigo)}</div>
+   <small>${esc(tipoOf(e).n)} ${esc(e.capacidad || "")} · ${esc(e.ubicacion || "")}</small><small style="margin-top:4px">Escanee para ver el historial de mantenimiento</small></div>`;
+}
+SCR.etiqueta = (id) => { const e = eqById(id); return { t: "Etiqueta QR", h: `
+  <div class="mt">${labelHTML(e)}</div>
+  <p style="font-size:13px;color:var(--muted);text-align:center;margin:16px 10px">Imprímela en vinilo laminado y pégala en el equipo. ${S.mode === "cloud" ? "También se puede leer con la cámara normal del teléfono: abre la ficha del equipo." : ""}</p>
+  <div class="btns"><button class="btn pri" onclick="printLabels(['${id}'])">${ic("print")} Imprimir / PDF</button><button class="btn sec2" onclick="go('equipo','${id}')">Ver ficha</button></div>` }; };
+S.sel = new Set();
+SCR.etiquetas = () => {
+  const list = DB.equipos.filter((e) => S.cli === "all" || e.cliente_id === S.cli);
+  return { t: "Etiquetas QR", noTabs: true, h: `
+   <div class="chips"><button class="chip ${S.cli === "all" ? "on" : ""}" onclick="S.cli='all';rerender()">Todos</button>${DB.clientes.map((c) => `<button class="chip ${S.cli === c.id ? "on" : ""}" onclick="S.cli='${c.id}';rerender()">${esc(c.nombre)}</button>`).join("")}</div>
+   <div class="row" style="justify-content:space-between;margin:14px 4px 8px"><span class="sec" style="margin:0">${S.sel.size} seleccionadas</span><button style="color:var(--teal);font-weight:600;font-size:13px" onclick="${list.every((e) => S.sel.has(e.id)) ? "list" : "sel"}All()">${list.length && list.every((e) => S.sel.has(e.id)) ? "Quitar todas" : "Seleccionar todas"}</button></div>
+   ${listOr(list.map((e) => `<button class="chk ${S.sel.has(e.id) ? "on" : ""}" onclick="S.sel.has('${e.id}')?S.sel.delete('${e.id}'):S.sel.add('${e.id}');rerender()"><span class="box">${ic("check", 14, 3.2)}</span><span class="grow"><b>${esc(e.codigo)}</b> · ${esc(tipoOf(e).n)} ${esc(e.capacidad || "")}<br><small style="color:var(--muted)">${esc(cliById(e.cliente_id).nombre)} · ${esc(e.ubicacion || "")}</small></span></button>`), "Sin equipos")}
+   <button class="btn pri mt" ${S.sel.size ? "" : "disabled"} onclick="printLabels([...S.sel])">${ic("print")} Imprimir ${S.sel.size} etiqueta${S.sel.size === 1 ? "" : "s"}</button>`,
+   after() { window.selAll = () => { list.forEach((e) => S.sel.add(e.id)); rerender(); }; window.listAll = () => { list.forEach((e) => S.sel.delete(e.id)); rerender(); }; } };
+};
+function printLabels(ids) { $("#print-area").innerHTML = `<div class="labels">${ids.map((id) => labelHTML(eqById(id))).join("")}</div>`; setTimeout(() => window.print(), 50); }
+
+/* ----- Excel ----- */
+function loadXLSX() {
+  if (window.XLSX) return Promise.resolve(window.XLSX);
+  return new Promise((res, rej) => { const s = document.createElement("script"); s.src = "vendor/xlsx.mini.min.js"; s.onload = () => res(window.XLSX); s.onerror = () => rej(new Error("No se pudo cargar el lector de Excel (¿sin conexión?)")); document.head.appendChild(s); });
+}
+const COLS = [["cliente", "Cliente"], ["codigo", "Código (opcional)"], ["tipo", "Tipo"], ["marca", "Marca"], ["modelo", "Modelo"], ["capacidad", "Capacidad"], ["refrigerante", "Refrigerante"], ["ubicacion", "Ubicación"], ["frecuencia", "Frecuencia (meses)"], ["ultimo", "Último servicio (dd/mm/aaaa)"]];
+async function plantillaExcel() {
+  const X = await loadXLSX();
+  const rows = [COLS.map((c) => c[1]), ["Clínica San Juan", "", "Split", "Midea", "MSAFB-24", "24 000 BTU", "R-410A", "Piso 2 · Consultorio 204", 3, "15/09/2026"], ["Clínica San Juan", "", "VRF", "Daikin", "RXYQ20", "20 HP", "R-410A", "Azotea", 3, ""]];
+  const ws = X.utils.aoa_to_sheet(rows); ws["!cols"] = COLS.map(() => ({ wch: 20 }));
+  const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Equipos");
+  X.writeFile(wb, "MantenQR-plantilla-equipos.xlsx");
+}
+function tipoDe(s) {
+  const n = norm(s).replace(/\s+/g, "");
+  if (!n) return "split";
+  for (const [k, t] of Object.entries(TIPOS)) if (n === k || n === norm(t.n).replace(/\s+/g, "")) return k;
+  if (/vrv|vrf|condens/.test(n)) return "vrf"; if (/chill/.test(n)) return "chiller"; if (/fan|fancoil/.test(n)) return "fancoil";
+  if (/extrac|ventil/.test(n)) return "extractor"; if (/cass|casset/.test(n)) return "cassette";
+  return "split";
+}
+function fechaDe(v) {
+  if (v == null || v === "") return null;
+  if (v instanceof Date && !isNaN(v)) return iso(v);
+  if (typeof v === "number") return iso(new Date(Math.round((v - 25569) * DAY) + new Date().getTimezoneOffset() * 60000));
+  const m = String(v).trim().match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2,4})$/);
+  if (m) { const y = +m[3] < 100 ? 2000 + +m[3] : +m[3]; return `${y}-${pad(m[2], 2)}-${pad(m[1], 2)}`; }
+  const m2 = String(v).trim().match(/^(\d{4})-(\d{2})-(\d{2})/); if (m2) return m2[0].slice(0, 10);
+  return null;
+}
+S.imp = null;
+SCR.importar = () => {
+  const p = S.imp;
+  return { t: "Importar desde Excel", noTabs: true, h: `
+   <div class="card pad"><div class="t1">1. Descarga la plantilla</div><p class="t2" style="white-space:normal;margin:4px 0 10px">Una fila por equipo. Si el cliente no existe, se crea solo. El código se genera si lo dejas vacío.</p>
+    <button class="btn sec2" onclick="busy(this,plantillaExcel)">${ic("dl")} Plantilla .xlsx</button></div>
+   <div class="card pad mt"><div class="t1">2. Elige tu archivo</div><p class="t2" style="white-space:normal;margin:4px 0 10px">Excel (.xlsx, .xls) o CSV con las mismas columnas.</p>
+    <label class="btn pri">${ic("upload")} Elegir archivo<input type="file" hidden accept=".xlsx,.xls,.csv" onchange="leerExcel(this)"></label></div>
+   ${p ? `<div class="sec">Vista previa</div><div class="card pad">
+     <div class="t1">${p.rows.length} equipos · ${p.nuevos.length} cliente(s) nuevo(s)</div>
+     ${p.errs.length ? `<div class="err">${p.errs.slice(0, 6).map(esc).join("<br>")}${p.errs.length > 6 ? `<br>… y ${p.errs.length - 6} más` : ""}</div>` : ""}
+     <div class="prev-wrap mt"><table class="prev"><tr><th>Cliente</th><th>Código</th><th>Tipo</th><th>Capacidad</th><th>Ubicación</th><th>Últ.</th></tr>
+      ${p.rows.slice(0, 50).map((r) => `<tr><td>${esc(r._cliente)}</td><td>${esc(r.codigo || "auto")}</td><td>${esc(TIPOS[r.tipo].n)}</td><td>${esc(r.capacidad || "")}</td><td>${esc(r.ubicacion || "")}</td><td>${r.ultimo_servicio ? fshort(r.ultimo_servicio) : "—"}</td></tr>`).join("")}</table></div>
+     <button class="btn pri mt" ${p.rows.length ? "" : "disabled"} onclick="busy(this,importar)">${ic("check")} Importar ${p.rows.length} equipos</button></div>` : ""}` };
+};
+async function leerExcel(inp) {
+  const f = inp.files && inp.files[0]; if (!f) return;
+  try {
+    const X = await loadXLSX();
+    const wb = X.read(await f.arrayBuffer(), { type: "array", cellDates: true });
+    const raw = X.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { defval: "" });
+    const key = (h) => { const n = norm(h); return n.startsWith("client") ? "cliente" : n.startsWith("cod") ? "codigo" : n.startsWith("tipo") ? "tipo" : n.startsWith("marca") ? "marca" : n.startsWith("modelo") ? "modelo" : n.startsWith("capac") ? "capacidad" : n.startsWith("refri") ? "refrigerante" : n.startsWith("ubic") ? "ubicacion" : n.startsWith("frec") ? "frecuencia" : n.startsWith("ult") ? "ultimo" : null; };
+    const rows = [], errs = [], nuevos = new Set(), codes = new Set(DB.equipos.map((e) => String(e.codigo).toUpperCase()));
+    raw.forEach((r, i) => {
+      const o = {}; for (const [h, v] of Object.entries(r)) { const k = key(h); if (k) o[k] = typeof v === "string" ? v.trim() : v; }
+      if (!o.cliente && !o.tipo && !o.marca && !o.ubicacion) return;
+      if (!o.cliente) { errs.push(`Fila ${i + 2}: falta el cliente`); return; }
+      const cod = String(o.codigo || "").toUpperCase().trim();
+      if (cod && codes.has(cod)) { errs.push(`Fila ${i + 2}: el código ${cod} ya existe`); return; }
+      if (cod) codes.add(cod);
+      const fr = parseInt(o.frecuencia, 10);
+      if (!DB.clientes.some((c) => norm(c.nombre) === norm(o.cliente))) nuevos.add(String(o.cliente).trim());
+      rows.push({ _cliente: String(o.cliente).trim(), codigo: cod || null, tipo: tipoDe(o.tipo), marca: o.marca ? String(o.marca) : null, modelo: o.modelo ? String(o.modelo) : null, capacidad: o.capacidad ? String(o.capacidad) : null, refrigerante: o.refrigerante ? String(o.refrigerante) : null, ubicacion: o.ubicacion ? String(o.ubicacion) : null, frecuencia_meses: fr >= 1 && fr <= 24 ? fr : 3, ultimo_servicio: fechaDe(o.ultimo) });
+    });
+    const uniq = [...new Map([...nuevos].map((n) => [norm(n), n])).values()];
+    S.imp = { rows, errs, nuevos: uniq };
+    if (!rows.length && !errs.length) errs.push("No se encontraron filas: revisa que la primera fila tenga los títulos de la plantilla");
+    rerender();
+  } catch (e) { toast("No se pudo leer el archivo: " + errMsg(e)); }
+}
+async function importar() {
+  const p = S.imp; needOnline();
+  const cmap = new Map(DB.clientes.map((c) => [norm(c.nombre), c.id]));
+  for (const n of p.nuevos) { const c = await save("clientes", { nombre: n }); cmap.set(norm(n), c.id); }
+  const rows = p.rows.map(({ _cliente, ...r }) => ({ ...r, cliente_id: cmap.get(norm(_cliente)) }));
+  if (S.mode === "demo") { for (const r of rows) await save("equipos", r); }
+  else {
+    for (let i = 0; i < rows.length; i += 200) {
+      const { data, error } = await sb.from("equipos").insert(rows.slice(i, i + 200).map((r) => ({ ...r, empresa_id: S.empresaId }))).select();
+      if (error) throw error; DB.equipos.push(...data);
+    }
+    await persist();
+  }
+  S.imp = null; S.stack = [{ n: "equipos" }]; S.cli = "all"; render("tab");
+  toast(`${rows.length} equipos importados. Ahora puedes imprimir sus etiquetas.`);
+}
+async function exportar() {
+  const X = await loadXLSX();
+  const rows = allSrv().sort(sortSrv).map((s) => { const e = eqById(s.equipo_id) || {}; return {
+    "N.º": infNum(s), Fecha: s.fecha, Hora: s.hora, Tipo: s.tipo, Cliente: cliById(e.cliente_id).nombre, Equipo: e.codigo, "Tipo de equipo": tipoOf(e).n, Capacidad: e.capacidad, Ubicación: e.ubicacion, Técnico: s.tecnico_nombre,
+    "Tareas hechas": `${(s.checks || []).filter(Boolean).length}/${(s.items || []).length}`, Mediciones: Object.entries(s.mediciones || {}).map(([k, v]) => `${MED[k] ? MED[k].l : k}: ${v}`).join("; "), Observaciones: s.observaciones, "Recibido por": s.firmante }; });
+  const ws = X.utils.json_to_sheet(rows); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Informes");
+  X.writeFile(wb, `MantenQR-informes-${iso(today())}.xlsx`);
+}
+
+/* ----- cliente ----- */
+SCR.c_equipos = () => {
+  const l = myEquipos(), venc = l.filter((e) => estado(e).k === "bad").length;
+  const c = DB.clientes.find((x) => x.id === S.clienteId) || {};
+  return { t: "Mis equipos", h: `
+  <div class="hero"><div class="sm">${esc(c.nombre || "")}</div><div class="big">${l.length} equipos</div><div class="sm">${venc ? `${venc} con mantenimiento vencido` : "Mantenimiento al día"} · atendidos por ${esc(DB.empresa ? DB.empresa.nombre : "")}</div></div>
+  <div class="sec">Equipos</div>${listOr(l.map((e) => eqItem(e)), "Tu proveedor aún no registró equipos")}` };
+};
+SCR.c_informes = () => {
+  const ids = new Set(myEquipos().map((e) => e.id));
+  return { t: "Informes", h: listOr(allSrv().filter((s) => ids.has(s.equipo_id)).sort(sortSrv).map(srvItem), "Aún no hay informes") };
+};
+SCR.perfil = () => {
+  const rol = { admin: "Administrador", tecnico: "Técnico", cliente: "Cliente" }[S.role];
+  const lugar = S.role === "cliente" ? (DB.clientes.find((x) => x.id === S.clienteId) || {}).nombre : DB.empresa && DB.empresa.nombre;
+  return { t: "Perfil", h: `
+  <div class="card pad row"><div class="ico" style="width:56px;height:56px;border-radius:50%;font-size:20px;font-weight:700">${esc(iniciales(S.nombre))}</div>
+   <div class="grow"><div class="t1" style="font-size:17px">${esc(S.nombre)}</div><div class="t2">${rol} · ${esc(lugar || "")}</div><div class="t2">${esc(S.email)}</div></div></div>
+  ${S.mode === "cloud" && S.role !== "cliente" ? `<div class="card pad mt row"><div class="ico" style="background:${DB.outbox.length ? "var(--warnbg);color:var(--warn)" : "var(--okbg);color:var(--ok)"}">${ic(DB.outbox.length ? "refresh" : "check")}</div><div class="grow"><div class="t1">${DB.outbox.length ? DB.outbox.length + " informe(s) por enviar" : "Todo sincronizado"}</div><div class="t2" style="white-space:normal">${S.syncErr ? esc(S.syncErr) : navigator.onLine ? "Conectado" : "Sin conexión"}</div></div>${DB.outbox.length ? `<button class="btn sm pri" onclick="busy(this,()=>sync(true))">Enviar</button>` : ""}</div>` : ""}
+  <div class="card list mt">${installItem()}${cuentaItems()}</div>
+  <p style="text-align:center;font-size:11.5px;color:var(--muted);margin-top:16px">MantenQR v${esc(MANTENQR_VERSION)}</p>` };
+};
+
+/* ================= hoja inferior y avisos ================= */
+let sheetOnClose = null;
+function openSheet(html, onClose) { if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); } $("#sheet").innerHTML = '<div class="grab"></div>' + html; $("#sheet").classList.add("on"); $("#sheetbg").classList.add("on"); $("#sheetbg").style.pointerEvents = "auto"; sheetOnClose = onClose || null; }
+function closeSheet() { $("#sheet").classList.remove("on"); $("#sheetbg").classList.remove("on"); $("#sheetbg").style.pointerEvents = "none"; if (sheetOnClose) { const f = sheetOnClose; sheetOnClose = null; f(); } }
+let tt; function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("on"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("on"), 3000); }
+
+/* ================= instalación (PWA) ================= */
+let deferredPrompt = null;
+const isStandalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+const canInstall = () => !isStandalone() && (!!deferredPrompt || isIOS);
+function installBanner() {
+  if (!canInstall()) return "";
+  return `<button class="install" onclick="installApp()"><img src="icons/icon-192.png" alt=""><div class="grow"><div class="t1">Instalar MantenQR</div>
+   <div class="t2" style="color:#CFE7E3;white-space:normal">Ícono en tu pantalla de inicio y funciona sin internet</div></div>${ic("dl", 20)}</button>`;
+}
+function installItem() {
+  if (!canInstall()) return "";
+  return `<button class="item" onclick="installApp()"><div class="ico">${ic("dl")}</div><div class="grow"><div class="t1">Instalar la app</div><div class="t2">Ícono en la pantalla de inicio, sin barra del navegador</div></div></button>`;
+}
+async function installApp() {
+  if (deferredPrompt) {
+    deferredPrompt.prompt();
+    const r = await deferredPrompt.userChoice.catch(() => ({}));
+    deferredPrompt = null; refreshInstallUI();
+    if (r.outcome === "accepted") toast("Instalando MantenQR…");
+  } else if (isIOS) {
+    openSheet(`<h3 style="margin:0 0 10px">Instalar en iPhone</h3><p style="font-size:14px;line-height:1.6;margin:0">1. Toca el botón <b>Compartir</b> de Safari.<br>2. Elige <b>Agregar a pantalla de inicio</b>.<br>3. Toca <b>Agregar</b>.</p>`);
+  }
+}
+function refreshInstallUI() {
+  const a = $("#aside-install"); if (a) a.innerHTML = canInstall() && deferredPrompt ? `<button onclick="installApp()">⬇ Instalar en este PC</button>` : "";
+  const cur = S.stack[S.stack.length - 1];
+  if (!S.mode || (cur && ["perfil", "mas"].includes(cur.n))) rerender();
+}
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); deferredPrompt = e; refreshInstallUI(); });
+window.addEventListener("appinstalled", () => { deferredPrompt = null; refreshInstallUI(); toast("MantenQR instalada"); });
+if ("serviceWorker" in navigator && location.protocol.startsWith("http")) {
+  window.addEventListener("load", () => navigator.serviceWorker.register("sw.js").catch(() => {}));
+}
+window.addEventListener("popstate", () => {});
+
+/* ================= arranque ================= */
+async function boot() {
+  $("#sheetbg").style.pointerEvents = "none";
+  readHash();
+  if (!CLOUD) { render(); return; }
+  S.loading = true; S.mode = "cloud"; render();
+  sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") setTimeout(askNewPassword, 300); });
+  let session = null;
+  try { session = (await sb.auth.getSession()).data.session; } catch (e) {}
+  S.loading = false;
+  if (session) await enterCloud(session.user);
+  else { S.mode = null; render(); }
+}
+boot();

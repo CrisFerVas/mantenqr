@@ -1,22 +1,32 @@
-# MantenQR · maqueta clicable
+# MantenQR
 
-Maqueta navegable de la app de mantenimiento con código QR (datos ficticios).
+App de mantenimiento con código QR para empresas de climatización: el técnico escanea el equipo, llena el checklist,
+registra mediciones y fotos, el cliente firma y el informe queda disponible al instante.
 
-- **Abrir:** `index.html` en Chrome (PC o Android). Es un solo archivo, funciona sin internet.
-- **Editar:** cambiar `src/app.html` y ejecutar `python3 build.py` para regenerar `index.html`.
-- **Librería QR:** `src/lib/qrcode.js` (qrcode-generator 1.4.4, Kazuhiko Arase, licencia MIT).
+- **Publicada en:** https://crisfervas.github.io/mantenqr/ (GitHub Pages, instalable como app en Android, iPhone y PC).
+- **Sin servidor configurado** funciona en modo demostración. Para cuentas reales ver [CONFIGURAR-SERVIDOR.md](CONFIGURAR-SERVIDOR.md).
 
-## Qué se puede probar
-1. **Técnico:** agenda del día → ficha del equipo → checklist → mediciones (calcula ΔT) → fotos (cámara o ejemplo) → firma → informe PDF.
-2. **Modo sin conexión:** botón de wifi en "Hoy"; los informes quedan "por sincronizar" hasta reconectar.
-3. **Escanear:** cámara real (Chrome Android, con HTTPS) o simulación.
-4. **Administrador:** panel con cumplimiento y vencidos, agenda de preventivos, nuevo equipo con etiqueta QR imprimible.
-5. **Cliente:** sus equipos e informes.
+## Qué hace
+| Rol | Funciones |
+| --- | --- |
+| **Administrador** | Crea la empresa; clientes con código de acceso al portal; equipos (uno a uno o **importados desde Excel**); etiquetas QR en hoja A4; agenda de preventivos y visitas asignadas a técnicos; panel de cumplimiento; exportar informes a Excel; invitar técnicos con un código. |
+| **Técnico** | Agenda del día; escanear QR (cámara de la app o la del teléfono); checklist por tipo de equipo, mediciones con ΔT automático, fotos con fecha y hora, firma del cliente; **funciona sin señal** y envía solo al reconectar. |
+| **Cliente** | Ve solo sus equipos, su estado de mantenimiento e informes con fotos y firma (solo lectura). |
 
-Los datos se guardan en el navegador (localStorage) y se reinician cada día o con "Reiniciar demo".
+## Estructura
+- `src/shell.html`, `src/styles.css`, `src/app.js`: código de la app. `src/sw.js`: funcionamiento sin conexión.
+- `build.py`: genera `index.html` (un solo archivo), `sw.js` y `vendor/` (lector de Excel). Lee `config.json`.
+- `supabase/migrations/`: base de datos, permisos por empresa y rol (RLS) y almacenamiento privado de fotos.
+- `tests/rls.test.mjs`: pruebas de permisos. `tests/e2e.test.mjs`: recorrido completo en un teléfono simulado.
+- `src/maqueta-v1.html`: la primera maqueta (solo referencia).
 
-## App instalable (PWA)
-- `manifest.webmanifest`, `sw.js` e `icons/` la hacen instalable y usable sin conexión, como PlanMark.
-- Debe servirse por **HTTPS** (GitHub Pages). Abriendo `index.html` como archivo funciona, pero no se puede instalar.
-- En Android (Chrome): botón **Instalar MantenQR** en la pantalla de inicio, o menú ⋮ › *Instalar app*.
-- `build.py` cambia la versión del service worker en cada cambio, así el teléfono recibe las actualizaciones.
+## Desarrollo
+```bash
+npm install
+npm run db:start        # Supabase local con Docker
+npm test                # build + pruebas de permisos + pruebas de la app
+```
+Para probar la app local contra el Supabase local, en la consola del navegador:
+`localStorage.setItem('mantenqr.backend', JSON.stringify({url:'http://127.0.0.1:54321', key:'<ANON_KEY de supabase status>'}))`
+
+Librerías incluidas: qrcode-generator (MIT), @supabase/supabase-js (MIT), SheetJS Community Edition (Apache-2.0).
