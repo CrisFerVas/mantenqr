@@ -5,7 +5,7 @@ export default [
     files: ["src/app.js", "src/sw.js"],
     languageOptions: {
       ecmaVersion: 2023, sourceType: "script",
-      globals: { ...globals.browser, ...globals.serviceworker, supabase: "readonly", qrcode: "readonly", XLSX: "readonly", MANTENQR_CONFIG: "readonly", MANTENQR_VERSION: "readonly" },
+      globals: { ...globals.browser, ...globals.serviceworker, supabase: "readonly", qrcode: "readonly", XLSX: "readonly", MANTENQR_CONFIG: "readonly", PLANTILLAS_BASE: "readonly", MANTENQR_VERSION: "readonly" },
     },
     rules: {
       "no-undef": "error", "no-redeclare": "error", "no-dupe-keys": "error", "no-unreachable": "error",

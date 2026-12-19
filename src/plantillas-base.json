@@ -1,0 +1,72 @@
+[
+  {
+    "tipo": "split", "nombre": "Split", "icono": "snow",
+    "tareas": ["Limpieza de filtros", "Limpieza de serpentín evaporador", "Limpieza de bandeja y drenaje", "Lavado de serpentín condensador", "Ajuste de conexiones eléctricas", "Revisión de aislamiento de tuberías", "Prueba de funcionamiento y control remoto"],
+    "parametros": [
+      { "k": "psi_succion", "l": "Presión de succión", "u": "psi", "t": "num", "min": 100, "max": 145, "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "amperaje", "l": "Corriente del compresor", "u": "A", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "voltaje", "l": "Voltaje de alimentación", "u": "V", "t": "num", "min": 198, "max": 242, "sev": "obs", "req": false, "foto": "opc" },
+      { "k": "t_retorno", "l": "Temperatura de retorno", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "t_suministro", "l": "Temperatura de suministro", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "dt_aire", "l": "ΔT del aire", "u": "°C", "t": "dif", "a": "t_retorno", "b": "t_suministro", "min": 8, "max": 14, "sev": "obs" },
+      { "k": "filtros", "l": "Estado de filtros", "t": "opc", "op": ["Bueno", "Regular", "Malo"], "ok": ["Bueno", "Regular"], "sev": "obs", "req": false, "foto": "opc" }
+    ]
+  },
+  {
+    "tipo": "vrf", "nombre": "VRF", "icono": "cube",
+    "tareas": ["Limpieza de serpentín condensador", "Revisión de ventiladores y motores", "Lectura de códigos de error en tarjeta", "Ajuste de borneras y contactores", "Revisión de aislamiento y soportes", "Prueba de funcionamiento en modo frío"],
+    "parametros": [
+      { "k": "psi_succion", "l": "Presión de succión", "u": "psi", "t": "num", "min": 100, "max": 145, "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "psi_descarga", "l": "Presión de descarga", "u": "psi", "t": "num", "min": 300, "max": 450, "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "amperaje", "l": "Corriente", "u": "A", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "voltaje", "l": "Voltaje de alimentación", "u": "V", "t": "num", "min": 342, "max": 418, "sev": "obs", "req": false, "foto": "opc" },
+      { "k": "errores", "l": "Códigos de error en la tarjeta", "t": "sino", "ok": ["No"], "sev": "falla", "req": true, "foto": "opc" }
+    ]
+  },
+  {
+    "tipo": "cassette", "nombre": "Cassette", "icono": "snow",
+    "tareas": ["Limpieza de filtros y panel", "Limpieza de serpentín", "Prueba de bomba de condensado", "Limpieza de bandeja y drenaje", "Revisión de control y sensores"],
+    "parametros": [
+      { "k": "t_retorno", "l": "Temperatura de retorno", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "t_suministro", "l": "Temperatura de suministro", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "dt_aire", "l": "ΔT del aire", "u": "°C", "t": "dif", "a": "t_retorno", "b": "t_suministro", "min": 8, "max": 14, "sev": "obs" },
+      { "k": "amperaje", "l": "Corriente", "u": "A", "t": "num", "sev": "obs", "req": false, "foto": "opc" },
+      { "k": "bomba", "l": "Bomba de condensado funciona", "t": "sino", "ok": ["Sí"], "sev": "falla", "req": true, "foto": "opc" }
+    ]
+  },
+  {
+    "tipo": "chiller", "nombre": "Chiller", "icono": "drop",
+    "tareas": ["Revisión de alarmas e historial del controlador", "Inspección de fugas en circuitos", "Revisión de nivel y estado de aceite", "Limpieza de serpentines / tubos", "Ajuste eléctrico y termografía de tablero", "Verificación de bombas y flujo de agua"],
+    "parametros": [
+      { "k": "psi_succion", "l": "Presión de succión", "u": "psi", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "psi_descarga", "l": "Presión de descarga", "u": "psi", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "amperaje", "l": "Corriente", "u": "A", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "voltaje", "l": "Voltaje de alimentación", "u": "V", "t": "num", "min": 342, "max": 418, "sev": "obs", "req": false, "foto": "opc" },
+      { "k": "t_agua_in", "l": "Agua helada: entrada", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "t_agua_out", "l": "Agua helada: salida", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "dt_agua", "l": "ΔT del agua helada", "u": "°C", "t": "dif", "a": "t_agua_in", "b": "t_agua_out", "min": 4, "max": 7, "sev": "obs" },
+      { "k": "alarmas", "l": "Alarmas activas en el controlador", "t": "sino", "ok": ["No"], "sev": "falla", "req": true, "foto": "opc" }
+    ]
+  },
+  {
+    "tipo": "fancoil", "nombre": "Fan coil", "icono": "fan",
+    "tareas": ["Cambio o limpieza de filtros", "Limpieza de serpentín", "Revisión de válvula de 2/3 vías", "Limpieza de bandeja y drenaje", "Revisión de motor ventilador"],
+    "parametros": [
+      { "k": "t_retorno", "l": "Temperatura de retorno", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "t_suministro", "l": "Temperatura de suministro", "u": "°C", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "dt_aire", "l": "ΔT del aire", "u": "°C", "t": "dif", "a": "t_retorno", "b": "t_suministro", "min": 8, "max": 14, "sev": "obs" },
+      { "k": "amperaje", "l": "Corriente", "u": "A", "t": "num", "sev": "obs", "req": false, "foto": "opc" },
+      { "k": "fuga", "l": "Fuga en válvula o bandeja", "t": "sino", "ok": ["No"], "sev": "falla", "req": true, "foto": "opc" }
+    ]
+  },
+  {
+    "tipo": "extractor", "nombre": "Extractor", "icono": "wind",
+    "tareas": ["Limpieza de rodete y carcasa", "Revisión y tensión de fajas", "Lubricación de rodamientos", "Ajuste de conexiones eléctricas", "Revisión de dampers y ductos"],
+    "parametros": [
+      { "k": "amperaje", "l": "Corriente", "u": "A", "t": "num", "sev": "obs", "req": true, "foto": "opc" },
+      { "k": "voltaje", "l": "Voltaje de alimentación", "u": "V", "t": "num", "min": 198, "max": 242, "sev": "obs", "req": false, "foto": "opc" },
+      { "k": "rpm", "l": "Velocidad", "u": "RPM", "t": "num", "sev": "obs", "req": false, "foto": "opc" },
+      { "k": "fajas", "l": "Estado de fajas", "t": "opc", "op": ["Bueno", "Regular", "Malo"], "ok": ["Bueno", "Regular"], "sev": "obs", "req": true, "foto": "opc" }
+    ]
+  }
+]

@@ -209,6 +209,78 @@ await rechaza(entrar('unomas', slug), 'no quedó la cuenta a medias');
 assert.ok((await admin.c.from('miembros').update({ activo: true }).eq('user_id', tec2.id).eq('empresa_id', emp)).error, 'reactivar respeta el límite');
 paso('supervisor gestiona la operación pero no usuarios ni configuración; contraseñas restablecidas por el admin; límite de usuarios por plan; siempre queda un administrador');
 
+// plantillas configurables: criterios de la empresa, versiones y validación del informe en el servidor
+const { readFileSync } = await import('node:fs');
+const base = JSON.parse(readFileSync(new globalThis.URL('../src/plantillas-base.json', import.meta.url)));
+const pls = ok(await tec.c.from('plantillas').select('*').eq('empresa_id', emp).order('tipo'), 'plantillas');
+assert.deepEqual(pls.map((x) => x.tipo), base.map((x) => x.tipo).sort(), 'cada empresa nueva recibe las plantillas iniciales');
+assert.deepEqual(pls.find((x) => x.tipo === 'split').parametros, base.find((x) => x.tipo === 'split').parametros, 'iguales a src/plantillas-base.json');
+const plS = pls.find((x) => x.tipo === 'split');
+const ed1 = await tec.c.from('plantillas').update({ nombre: 'Hackeado' }).eq('id', plS.id).select();
+assert.ok(ed1.error || ed1.data.length === 0, 'el técnico no edita plantillas');
+assert.ok((await tec.c.from('plantillas').insert({ empresa_id: emp, tipo: 'camara', nombre: 'Cámara' })).error, 'el técnico no crea tipos');
+const params = [
+  { k: 'psi', l: 'Presión de succión', u: 'psi', t: 'num', min: 110, max: 140, sev: 'obs', req: true, foto: 'req' },
+  { k: 't_ret', l: 'Retorno', u: '°C', t: 'num', sev: 'obs', req: true, foto: 'opc' },
+  { k: 't_sum', l: 'Suministro', u: '°C', t: 'num', sev: 'obs', req: true, foto: 'opc' },
+  { k: 'dt', l: 'ΔT', u: '°C', t: 'dif', a: 't_ret', b: 't_sum', min: 8, max: 14, sev: 'falla' },
+  { k: 'ruido', l: 'Ruido anormal', t: 'sino', ok: ['No'], sev: 'falla', req: false, foto: 'opc' },
+  { k: 'aisl', l: 'Aislamiento', t: 'opc', op: ['Bueno', 'Regular', 'Malo'], ok: ['Bueno', 'Regular'], sev: 'obs', req: false, foto: 'opc' },
+  { k: 'nota', l: 'Nota', t: 'txt', req: false, foto: 'opc' },
+];
+const plV2 = ok(await sup.c.from('plantillas').update({ parametros: params, version: 99 }).eq('id', plS.id).select().single(), 'supervisor edita');
+assert.equal(plV2.version, 2, 'cada cambio sube una versión (la fija el servidor)');
+assert.equal(ok(await sup.c.from('plantillas').update({ activo: true }).eq('id', plS.id).select().single(), 'sin cambio').version, 2, 'activar/desactivar no crea versión');
+for (const [mal, msg] of [
+  [[{ k: 'a', l: 'A', t: 'num', min: 5, max: 1 }], 'mínimo > máximo'],
+  [[{ k: 'a', l: 'A', t: 'dif', a: 'x', b: 'y' }], 'diferencia sin parámetros'],
+  [[{ k: 'a', l: 'A', t: 'opc', op: ['Uno'] }], 'una sola opción'],
+  [[{ k: 'a', l: 'A', t: 'opc', op: ['Uno', 'Dos'], ok: ['Tres'] }], 'aceptable fuera de las opciones'],
+  [[{ k: 'a', l: 'A', t: 'num' }, { k: 'a', l: 'B', t: 'num' }], 'clave repetida'],
+  [[{ k: 'Mal Clave', l: 'A', t: 'num' }], 'clave inválida'],
+  [[{ k: 'a', l: 'A', t: 'fecha' }], 'tipo de dato desconocido'],
+]) assert.ok((await sup.c.from('plantillas').update({ parametros: mal }).eq('id', plS.id)).error, msg);
+assert.ok((await sup.c.from('plantillas').update({ tipo: 'otro' }).eq('id', plS.id)).error, 'el tipo no cambia');
+assert.ok((await sup.c.from('plantillas').delete().eq('id', plS.id).select()).data?.length !== 1, 'no se borran');
+const vers = ok(await tec.c.from('plantilla_versiones').select('version,contenido').eq('plantilla_id', plS.id).order('version'), 'versiones');
+assert.deepEqual(vers.map((v) => v.version), [1, 2]);
+assert.equal(vers[0].contenido.parametros[0].k, 'psi_succion', 'la versión 1 se conserva tal cual');
+assert.ok((await tec.c.from('plantilla_versiones').insert({ plantilla_id: plS.id, version: 3, empresa_id: emp, contenido: {} })).error, 'nadie escribe versiones a mano');
+const camara = ok(await sup.c.from('plantillas').insert({ empresa_id: emp, tipo: 'camara_frio', nombre: 'Cámara de frío', icono: 'box', tareas: ['Revisar puerta'], parametros: [{ k: 't', l: 'Temperatura', u: '°C', t: 'num', max: -15, sev: 'falla', req: true, foto: 'opc' }] }).select().single(), 'nuevo tipo');
+ok(await admin.c.from('equipos').insert({ empresa_id: emp, cliente_id: cli.id, tipo: 'camara_frio' }), 'equipo de un tipo nuevo');
+assert.ok((await admin.c.from('equipos').insert({ empresa_id: emp, cliente_id: cli.id, tipo: 'inventado' })).error, 'tipo sin plantilla');
+assert.ok((await otro.c.from('plantillas').select().eq('empresa_id', emp)).data.length === 0, 'otra empresa no ve plantillas ajenas');
+assert.ok(ok(await cu.c.from('plantillas').select('tipo'), 'cliente').length > 0, 'el cliente ve los tipos (para sus informes)');
+paso('plantillas: cada empresa recibe las iniciales; el supervisor las edita (versión 2), el técnico no; estructura validada; versiones guardadas e intocables; tipos nuevos');
+
+const sv = (extra) => ({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq1.id, tipo: 'Preventivo', resultado: 'operativo', plantilla_id: plS.id, plantilla_version: 2, ...extra });
+const medOk = { psi: '125', t_ret: '24.5', t_sum: '12.8', aisl: 'Malo', ruido: 'No', nota: 'ok', basura: 'x', dt: '999' };
+const fotoPsi = [{ path: `${emp}/x/1.jpg`, lbl: 'Presión de succión', param: 'psi' }];
+assert.match((await tec.c.from('servicios').insert(sv({ mediciones: { ...medOk, t_ret: '' }, fotos: fotoPsi }))).error.message, /obligatorio «Retorno»/);
+assert.match((await tec.c.from('servicios').insert(sv({ mediciones: medOk }))).error.message, /foto de «Presión de succión»/);
+assert.match((await tec.c.from('servicios').insert(sv({ mediciones: { ...medOk, psi: 'alto' }, fotos: fotoPsi }))).error.message, /debe ser un número/);
+assert.match((await tec.c.from('servicios').insert(sv({ mediciones: { ...medOk, aisl: 'Pésimo' }, fotos: fotoPsi }))).error.message, /no válida en «Aislamiento»/);
+assert.ok((await tec.c.from('servicios').insert(sv({ plantilla_version: 7, mediciones: medOk, fotos: fotoPsi }))).error, 'versión inexistente');
+const cliO = ok(await otro.c.from('clientes').insert({ empresa_id: emp2, nombre: 'Cliente O' }).select().single(), 'cliO');
+const eqO = ok(await otro.c.from('equipos').insert({ empresa_id: emp2, cliente_id: cliO.id, tipo: 'split' }).select().single(), 'eqO');
+assert.match((await otro.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp2, equipo_id: eqO.id, tipo: 'Correctivo', plantilla_id: camara.id, plantilla_version: 1 })).error.message, /no existe en esta empresa/, 'plantilla de otra empresa');
+const sOk = sv({ mediciones: medOk, fotos: fotoPsi });
+ok(await tec.c.from('servicios').insert(sOk), 'servicio con plantilla');
+const leido = ok(await admin.c.from('servicios').select('mediciones,evaluacion').eq('id', sOk.id).single(), 'leer');
+assert.equal(leido.mediciones.dt, '11.7', 'la diferencia la calcula el servidor');
+assert.ok(!('basura' in leido.mediciones), 'solo se guardan los parámetros de la plantilla');
+assert.deepEqual(leido.evaluacion, { psi: 'ok', t_ret: 'na', t_sum: 'na', dt: 'ok', ruido: 'ok', aisl: 'obs', nota: 'na' });
+const falla = { ...medOk, t_sum: '20' }; // ΔT 4.5 < 8 → falla
+assert.match((await tec.c.from('servicios').insert(sv({ mediciones: falla, fotos: fotoPsi }))).error.message, /«ΔT» fuera de lo aceptable: el equipo debe quedar «con falla»/);
+assert.match((await tec.c.from('servicios').insert(sv({ mediciones: { ...medOk, ruido: 'Sí' }, fotos: fotoPsi }))).error.message, /Ruido anormal/);
+const sF = sv({ mediciones: falla, fotos: fotoPsi, resultado: 'falla', observaciones: 'Baja transferencia' });
+ok(await tec.c.from('servicios').insert(sF), 'con falla declarada');
+assert.equal(ok(await admin.c.from('equipos').select('condicion').eq('id', eq1.id).single(), 'cond').condicion, 'falla');
+ok(await tec.c.from('servicios').insert(sv({ tipo: 'Correctivo', mediciones: {}, fotos: [] })), 'en un correctivo los parámetros son opcionales');
+ok(await sup.c.from('plantillas').update({ parametros: params.map((x) => (x.k === 'psi' ? { ...x, max: 120 } : x)) }).eq('id', plS.id), 'cambia el criterio');
+assert.equal(ok(await admin.c.from('servicios').select('evaluacion').eq('id', sOk.id).single(), 'conserva').evaluacion.psi, 'ok', 'los informes anteriores conservan su evaluación');
+paso('informe con plantilla: el servidor exige obligatorios y fotos, valida valores, calcula ΔT, evalúa cada parámetro y obliga a declarar «con falla»; cambiar el criterio no altera informes anteriores');
+
 const anon = nuevo();
 assert.equal((await anon.from('equipos').select()).data?.length ?? 0, 0);
 paso('sin sesión no se ve nada');

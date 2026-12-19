@@ -21,6 +21,8 @@ Para los pilotos hace falta un proyecto de Supabase (gratis para empezar). Son 4
    (correcciones de la auditoría: seguridad, reglas de los procesos y rendimiento).
 7. Repite con [`supabase/migrations/20261221000000_usuarios_y_roles.sql`](supabase/migrations/20261221000000_usuarios_y_roles.sql)
    (cuentas con usuario creadas por la empresa, rol supervisor, sin códigos de invitación).
+8. Repite con [`supabase/migrations/20261222000000_plantillas.sql`](supabase/migrations/20261222000000_plantillas.sql)
+   (plantillas de mantenimiento configurables por empresa, con criterios de aceptación y versiones).
    Siempre en orden de fecha (el número al inicio del nombre) y cada archivo una sola vez.
 
 ## 3. Ajustar el acceso

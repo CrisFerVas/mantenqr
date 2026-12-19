@@ -54,7 +54,8 @@ const I = {
 };
 const ic = (n, s = 20, w = 2) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${I[n] || ""}</svg>`;
 
-/* ================= catálogo técnico ================= */
+/* ================= plantillas de mantenimiento ================= */
+// Etiquetas de las mediciones de informes anteriores a las plantillas configurables
 const MED = {
   psi_succion: { l: "Presión succión", u: "psi" }, psi_descarga: { l: "Presión descarga", u: "psi" },
   amperaje: { l: "Corriente", u: "A" }, voltaje: { l: "Voltaje", u: "V" },
@@ -62,15 +63,50 @@ const MED = {
   t_agua_in: { l: "Agua helada entrada", u: "°C" }, t_agua_out: { l: "Agua helada salida", u: "°C" },
   rpm: { l: "Velocidad", u: "RPM" },
 };
-const TIPOS = {
-  split: { n: "Split", icon: "snow", items: ["Limpieza de filtros", "Limpieza de serpentín evaporador", "Limpieza de bandeja y drenaje", "Lavado de serpentín condensador", "Ajuste de conexiones eléctricas", "Revisión de aislamiento de tuberías", "Prueba de funcionamiento y control remoto"], med: ["psi_succion", "amperaje", "voltaje", "t_retorno", "t_suministro"] },
-  vrf: { n: "VRF", icon: "cube", items: ["Limpieza de serpentín condensador", "Revisión de ventiladores y motores", "Lectura de códigos de error en tarjeta", "Ajuste de borneras y contactores", "Revisión de aislamiento y soportes", "Prueba de funcionamiento en modo frío"], med: ["psi_succion", "psi_descarga", "amperaje", "voltaje"] },
-  cassette: { n: "Cassette", icon: "snow", items: ["Limpieza de filtros y panel", "Limpieza de serpentín", "Prueba de bomba de condensado", "Limpieza de bandeja y drenaje", "Revisión de control y sensores"], med: ["t_retorno", "t_suministro", "amperaje"] },
-  chiller: { n: "Chiller", icon: "drop", items: ["Revisión de alarmas e historial del controlador", "Inspección de fugas en circuitos", "Revisión de nivel y estado de aceite", "Limpieza de serpentines / tubos", "Ajuste eléctrico y termografía de tablero", "Verificación de bombas y flujo de agua"], med: ["psi_succion", "psi_descarga", "amperaje", "voltaje", "t_agua_in", "t_agua_out"] },
-  fancoil: { n: "Fan coil", icon: "fan", items: ["Cambio o limpieza de filtros", "Limpieza de serpentín", "Revisión de válvula de 2/3 vías", "Limpieza de bandeja y drenaje", "Revisión de motor ventilador"], med: ["t_retorno", "t_suministro", "amperaje"] },
-  extractor: { n: "Extractor", icon: "wind", items: ["Limpieza de rodete y carcasa", "Revisión y tensión de fajas", "Lubricación de rodamientos", "Ajuste de conexiones eléctricas", "Revisión de dampers y ductos"], med: ["amperaje", "voltaje", "rpm"] },
-};
-const tipoOf = (e) => TIPOS[e && e.tipo] || TIPOS.split;
+const ICONOS = ["snow", "cube", "drop", "fan", "wind", "box", "gauge"];
+const TIPO_DATO = { num: "Número", opc: "Lista de opciones", sino: "Sí / No", txt: "Texto", dif: "Diferencia de dos números (calculado)" };
+// En estos servicios los parámetros obligatorios no se pueden omitir (igual que tg_servicio_parametros)
+const EXIGE_TODO = ["Preventivo", "Inspección"];
+const NUM_RE = /^-?\d+(\.\d+)?$/;
+const EST = { ok: ["✓ Cumple", "okc", "ok"], obs: ["⚠ Observación", "warnc", "warn"], falla: ["✗ Falla", "badc", "bad"] };
+// Tipos de equipo de la empresa (plantillas); sin datos aún, las plantillas iniciales
+let TIPOS = {};
+function syncTipos() {
+  const src = DB.plantillas && DB.plantillas.length ? DB.plantillas : PLANTILLAS_BASE;
+  TIPOS = {};
+  src.forEach((p) => { TIPOS[p.tipo] = { id: p.id || null, n: p.nombre, icon: p.icono, items: p.tareas, params: p.parametros, version: p.version || 1, activo: p.activo !== false }; });
+}
+const tipoOf = (e) => TIPOS[e && e.tipo] || TIPOS.split || { n: "Equipo", icon: "box", items: [], params: [], version: 0, activo: false };
+const clon = (x) => JSON.parse(JSON.stringify(x));
+// Valor de un parámetro (la diferencia se calcula; el servidor la vuelve a calcular)
+function valorPar(p, med) {
+  if (p.t === "dif") { const a = String(med[p.a] ?? ""), b = String(med[p.b] ?? ""); return NUM_RE.test(a) && NUM_RE.test(b) ? String(Math.round((a - b) * 10) / 10) : ""; }
+  return String(med[p.k] ?? "").trim();
+}
+// ok | obs | falla | na (sin criterio) | null (vacío): igual que evaluar_parametro() en el servidor
+function evalPar(p, v) {
+  if (v == null || String(v).trim() === "") return null;
+  if (p.t === "num" || p.t === "dif") {
+    const mn = typeof p.min === "number", mx = typeof p.max === "number";
+    if (!mn && !mx) return "na";
+    return (mn && +v < p.min) || (mx && +v > p.max) ? p.sev || "obs" : "ok";
+  }
+  if ((p.t === "opc" || p.t === "sino") && p.ok && p.ok.length) return p.ok.includes(v) ? "ok" : p.sev || "obs";
+  return "na";
+}
+function evalMeds(params, med) { const ev = {}; params.forEach((p) => { const st = evalPar(p, valorPar(p, med)); if (st) ev[p.k] = st; }); return ev; }
+function rangoTxt(p) {
+  const u = p.u ? " " + p.u : "", mn = typeof p.min === "number", mx = typeof p.max === "number";
+  if (p.t === "num" || p.t === "dif") return mn && mx ? `${p.min} – ${p.max}${u}` : mn ? `≥ ${p.min}${u}` : mx ? `≤ ${p.max}${u}` : "Sin criterio";
+  if ((p.t === "opc" || p.t === "sino") && p.ok && p.ok.length) return p.ok.join(" / ");
+  return "Sin criterio";
+}
+const valTxt = (p, v) => (p && p.u ? `${v} ${p.u}` : String(v));
+// Plantilla con la que se hizo un informe (la versión exacta de ese día)
+function plOf(s) {
+  if (s.plantilla_id) { const v = (DB.plVers || []).find((x) => x.plantilla_id === s.plantilla_id && x.version === s.plantilla_version); if (v) return v.contenido; }
+  return s._params ? { nombre: "", parametros: s._params } : null;
+}
 const TIPOS_SERVICIO = ["Preventivo", "Correctivo", "Instalación", "Inspección"];
 // Solo estos tipos reinician el plazo del preventivo (igual que en el servidor: tg_servicio_despues)
 const REINICIA_PREVENTIVO = ["Preventivo", "Instalación"];
@@ -96,7 +132,7 @@ const CFG = (() => {
 })();
 const CLOUD = !!(CFG.supabaseUrl && CFG.supabaseAnonKey && window.supabase);
 const sb = CLOUD ? supabase.createClient(CFG.supabaseUrl, CFG.supabaseAnonKey, { auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true, storageKey: "mantenqr.auth" } }) : null;
-const SRV_COLS = "id,numero,empresa_id,equipo_id,tecnico_id,tecnico_nombre,fecha,hora,tipo,resultado,items,checks,mediciones,observaciones,firmante,fotos,creado";
+const SRV_COLS = "id,numero,empresa_id,equipo_id,tecnico_id,tecnico_nombre,fecha,hora,tipo,resultado,items,checks,mediciones,observaciones,firmante,fotos,creado,plantilla_id,plantilla_version,evaluacion";
 
 /* ================= almacenamiento local (IndexedDB) ================= */
 const idb = (() => {
@@ -108,7 +144,7 @@ const idb = (() => {
 
 /* ================= estado ================= */
 const S = { mode: null, role: null, uid: null, email: "", nombre: "", empresaId: null, clienteId: null, stack: [], draft: null, filter: "", cli: "all", syncing: false, syncErr: "", loading: false, authTab: "login", pending: null, lastLoad: 0, srvFilter: "" };
-const emptyDB = () => ({ empresa: null, miembros: [], cliUsers: [], clientes: [], equipos: [], visitas: [], servicios: [], reparaciones: [], outbox: [] });
+const emptyDB = () => ({ empresa: null, miembros: [], cliUsers: [], plantillas: [], plVers: [], clientes: [], equipos: [], visitas: [], servicios: [], reparaciones: [], outbox: [] });
 let DB = emptyDB();
 
 const eqById = (id) => DB.equipos.find((e) => e.id === id);
@@ -180,7 +216,7 @@ function errMsg(e) {
 }
 
 /* ================= datos de demostración ================= */
-const DEMO_KEY = "mantenqr-demo-v4";
+const DEMO_KEY = "mantenqr-demo-v5";
 function seedDemo() {
   const T = today();
   const empresa = { id: "demo", nombre: "ClimaServ Demo S.A.C.", ruc: "20000000000", telefono: "999 000 000", email: "contacto@climaserv-demo.pe", slug: "climaserv", max_usuarios: null };
@@ -210,15 +246,20 @@ function seedDemo() {
     E(9, "fancoil", "Trane", "FCD-24", "2 TR", "Agua helada", "c3", "Pasillo central · Nivel 1", 3, 104),
     E(10, "cassette", "Daikin", "FXFQ63", "24 000 BTU", "R-410A", "c1", "Sala de espera", 3, 88),
   ];
+  const plantillas = PLANTILLAS_BASE.map((p) => ({ ...clon(p), id: "pl_" + p.tipo, empresa_id: "demo", activo: true, version: 1 }));
+  const plVers = plantillas.map((p) => ({ plantilla_id: p.id, version: 1, contenido: { tipo: p.tipo, nombre: p.nombre, icono: p.icono, tareas: p.tareas, parametros: p.parametros } }));
+  const plDe = (e) => plantillas.find((p) => p.tipo === e.tipo);
   const vals = { psi_succion: [118, 132], psi_descarga: [350, 410], amperaje: [6, 14], voltaje: [218, 229], t_retorno: [23, 26], t_suministro: [11, 14], t_agua_in: [11, 13], t_agua_out: [6, 7.5], rpm: [880, 960] };
   const r = (a, b) => Math.round((a + Math.random() * (b - a)) * 10) / 10;
   const servicios = []; let n = 1;
   for (let k = 2; k >= 0; k--) equipos.forEach((e) => {
-    const t = tipoOf(e), tec = miembros[1 + (k % 3)], med = {};
-    t.med.forEach((m) => (med[m] = String(r(...vals[m]))));
-    servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: e.id, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addMonths(parseISO(e.ultimo_servicio), -e.frecuencia_meses * k)), hora: "10:" + pad(10 + k * 7, 2), tipo: "Preventivo", items: t.items, checks: t.items.map(() => true), mediciones: med, observaciones: k === 0 && e.id === "d7" ? "Se recomienda cambiar capacitor del ventilador en la próxima visita." : "Equipo operando con normalidad.", firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] });
+    const pl = plDe(e), tec = miembros[1 + (k % 3)], med = {};
+    pl.parametros.forEach((p) => { if (p.t === "num") med[p.k] = String(r(...(vals[p.k] || [p.min ?? 1, p.max ?? 9]))); else if (p.t === "opc" || p.t === "sino") med[p.k] = (p.ok && p.ok[0]) || (p.op || ["Sí"])[0]; });
+    if (k === 0 && e.id === "d3") med.psi_descarga = "468";
+    pl.parametros.filter((p) => p.t === "dif").forEach((p) => { const v = valorPar(p, med); if (v) med[p.k] = v; });
+    servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: e.id, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addMonths(parseISO(e.ultimo_servicio), -e.frecuencia_meses * k)), hora: "10:" + pad(10 + k * 7, 2), tipo: "Preventivo", items: pl.tareas, checks: pl.tareas.map(() => true), mediciones: med, plantilla_id: pl.id, plantilla_version: 1, evaluacion: evalMeds(pl.parametros, med), observaciones: k === 0 && e.id === "d7" ? "Se recomienda cambiar capacitor del ventilador en la próxima visita." : k === 0 && e.id === "d3" ? "Presión de descarga alta: se recomienda limpieza química del condensador." : "Equipo operando con normalidad.", firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] });
   });
-  const corr = (eq, hace, obs, tec) => { const e = equipos.find((x) => x.id === eq); servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: eq, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addDays(T, -hace)), hora: "16:20", tipo: "Correctivo", resultado: "falla", items: ["Diagnóstico de la falla"], checks: [true], mediciones: {}, observaciones: obs, firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] }); e.condicion = "falla"; };
+  const corr = (eq, hace, obs, tec) => { const e = equipos.find((x) => x.id === eq); servicios.push({ id: "s" + n, numero: n++, empresa_id: "demo", equipo_id: eq, tecnico_id: tec.user_id, tecnico_nombre: tec.nombre, fecha: iso(addDays(T, -hace)), hora: "16:20", tipo: "Correctivo", resultado: "falla", items: ["Diagnóstico de la falla"], checks: [true], mediciones: {}, plantilla_id: plDe(e).id, plantilla_version: 1, evaluacion: {}, observaciones: obs, firmante: clientes.find((c) => c.id === e.cliente_id).contacto, firma: null, fotos: [] }); e.condicion = "falla"; };
   servicios.forEach((x) => (x.resultado = "operativo"));
   corr("d4", 5, "El motor del ventilador no arranca: bobinado quemado. Se envía a rebobinar en taller.", miembros[2]);
   corr("d9", 2, "Fuga en la válvula de dos vías del agua helada. Queda fuera de servicio hasta cambiar la válvula.", miembros[3]);
@@ -228,7 +269,7 @@ function seedDemo() {
   ];
   equipos.find((e) => e.id === "d4").condicion = "reparacion";
   const visitas = [["d2", "08:30"], ["d10", "10:00"], ["d1", "11:30"], ["d7", "15:00"]].map(([eq, h], i) => ({ id: "v" + i, empresa_id: "demo", equipo_id: eq, tecnico_id: "T1", fecha: iso(T), hora: h, estado: "pendiente" }));
-  return { empresa, miembros, cliUsers, clientes, equipos, visitas, servicios, reparaciones, outbox: [], fecha: iso(T) };
+  return { empresa, miembros, cliUsers, plantillas, plVers, clientes, equipos, visitas, servicios, reparaciones, outbox: [], fecha: iso(T) };
 }
 function loadDemo() {
   try { const d = JSON.parse(localStorage.getItem(DEMO_KEY)); if (d && d.fecha === iso(today())) return d; } catch (e) {}
@@ -307,13 +348,14 @@ async function sync(manual) {
       const fotos = [];
       for (let i = 0; i < item.fotos.length; i++) {
         const f = item.fotos[i];
-        if (f.path) { fotos.push({ path: f.path, lbl: f.lbl }); continue; }
+        const extra = f.param ? { param: f.param } : {};
+        if (f.path) { fotos.push({ path: f.path, lbl: f.lbl, ...extra }); continue; }
         const path = `${item.empresa_id}/${item.id}/${i + 1}.jpg`;
         const { error } = await sb.storage.from("evidencias").upload(path, dataURLtoBlob(f.src), { contentType: "image/jpeg", upsert: false });
         if (error && !/exists|duplicate/i.test(error.message)) throw error;
-        fotos.push({ path, lbl: f.lbl });
+        fotos.push({ path, lbl: f.lbl, ...extra });
       }
-      const { _pending, _error, ...row } = item;
+      const row = Object.fromEntries(Object.entries(item).filter(([k]) => !k.startsWith("_"))); // _error, _params… solo viven en el teléfono
       const { error } = await sb.from("servicios").insert({ ...row, fotos });
       if (error && error.code !== "23505") throw error;
       DB.outbox = DB.outbox.filter((x) => x.id !== item.id);
@@ -385,6 +427,8 @@ async function loadCloud() {
     sb.from("equipos").select("*").order("codigo"),
     sb.from("servicios").select(SRV_COLS).order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(3000),
     S.role === "cliente" ? sb.rpc("reparaciones_portal") : sb.from("reparaciones").select("*").order("enviado", { ascending: false }).limit(2000),
+    sb.from("plantillas").select("*").order("nombre"),
+    sb.from("plantilla_versiones").select("plantilla_id,version,contenido"),
   ];
   if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo,usuario").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
   if (isAdmin()) q.push(sb.from("cliente_usuarios").select("cliente_id,user_id,nombre,usuario").order("nombre"));
@@ -396,7 +440,8 @@ async function loadCloud() {
   const firmas = new Map(DB.servicios.filter((s) => s.firma !== undefined).map((s) => [s.id, s.firma]));
   DB.servicios = r[3].data.map((s) => (firmas.has(s.id) ? { ...s, firma: firmas.get(s.id) } : s));
   DB.reparaciones = r[4].data;
-  DB.miembros = r[5] ? r[5].data : []; DB.visitas = r[6] ? r[6].data : []; DB.cliUsers = r[7] ? r[7].data : [];
+  DB.plantillas = r[5].data; DB.plVers = r[6].data;
+  DB.miembros = r[7] ? r[7].data : []; DB.visitas = r[8] ? r[8].data : []; DB.cliUsers = r[9] ? r[9].data : [];
   S.lastLoad = Date.now();
   await persist();
   return true;
@@ -539,7 +584,7 @@ function rerender() { render(null); }
 
 let cleanup = null;
 function render(anim) {
-  closeSheet();
+  closeSheet(); syncTipos();
   if (cleanup) { try { cleanup(); } catch (e) {} cleanup = null; }
   const app = $("#app");
   const prevScroll = anim === null && $("#content") ? $("#content").scrollTop : 0;
@@ -792,7 +837,7 @@ SCR.equipo = (id) => {
   ${repOf(id).length ? `<div class="sec">Reparaciones externas</div>${listOr(repOf(id).map(repItem), "")}` : ""}
   <div class="sec">Historial · ${h.length} servicio${h.length === 1 ? "" : "s"}</div>
   ${listOr(h.map(srvItem), "Sin servicios registrados")}
-  ${h.length > 1 && t.med[0] ? `<div class="sec">Tendencia · ${esc(MED[t.med[0]].l)}</div>${trend(h, t.med[0])}` : ""}` };
+  ${tendencias(h, t)}` };
 };
 function condCard(e) {
   const cd = cond(e), r = repAbierta(e.id), adm = isAdmin();
@@ -868,11 +913,18 @@ async function delRep(rid) {
 async function marcarOperativo(id) {
   await save("equipos", { id, condicion: "operativo" }); rerender(); toast("Equipo marcado como operativo");
 }
-function trend(h, m) {
-  const pts = h.slice().reverse().filter((s) => s.mediciones && s.mediciones[m]); if (pts.length < 2) return "";
+// Gráfico del primer parámetro numérico con historial (presión, corriente…)
+function tendencias(h, t) {
+  if (h.length < 2) return "";
+  const p = t.params.find((x) => (x.t === "num" || x.t === "dif") && h.filter((s) => s.mediciones && NUM_RE.test(String(s.mediciones[x.k] ?? ""))).length > 1);
+  if (!p) return "";
+  return `<div class="sec">Tendencia · ${esc(p.l)}${p.u ? " (" + esc(p.u) + ")" : ""}</div>${trend(h, p.k, p)}`;
+}
+function trend(h, m, p) {
+  const pts = h.slice().reverse().filter((s) => s.mediciones && NUM_RE.test(String(s.mediciones[m] ?? ""))); if (pts.length < 2) return "";
   const vs = pts.map((s) => +s.mediciones[m]), mn = Math.min(...vs), mx = Math.max(...vs), rng = mx - mn || 1;
   const W = 320, H = 80, x = (i) => 14 + i * (W - 28) / (pts.length - 1), y = (v) => H - 16 - (v - mn) / rng * (H - 36);
-  return `<div class="card pad"><svg viewBox="0 0 ${W} ${H}" width="100%">
+  return `<div class="card pad"><svg viewBox="0 0 ${W} ${H}" width="100%">${p && typeof p.max === "number" && p.max <= mx && p.max >= mn ? `<line x1="0" x2="${W}" y1="${y(p.max)}" y2="${y(p.max)}" stroke="var(--bad)" stroke-dasharray="4 4" opacity=".5"/>` : ""}${p && typeof p.min === "number" && p.min <= mx && p.min >= mn ? `<line x1="0" x2="${W}" y1="${y(p.min)}" y2="${y(p.min)}" stroke="var(--bad)" stroke-dasharray="4 4" opacity=".5"/>` : ""}
    <polyline fill="none" stroke="var(--teal)" stroke-width="2.5" stroke-linejoin="round" points="${vs.map((v, i) => x(i) + "," + y(v)).join(" ")}"/>
    ${vs.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="4" fill="#fff" stroke="var(--teal)" stroke-width="2"/><text x="${x(i)}" y="${y(v) - 9}" font-size="10" text-anchor="middle" fill="#334">${v}</text><text x="${x(i)}" y="${H - 2}" font-size="9" text-anchor="middle" fill="#889">${fshort(pts[i].fecha)}</text>`).join("")}
   </svg></div>`;
@@ -880,12 +932,12 @@ function trend(h, m) {
 
 /* ----- formulario de equipo ----- */
 SCR.eqform = (id) => {
-  const e = id ? eqById(id) : { tipo: "split", frecuencia_meses: 3, cliente_id: S.cli !== "all" ? S.cli : "" };
+  const e = id ? eqById(id) : { tipo: TIPOS.split && TIPOS.split.activo ? "split" : Object.keys(TIPOS).find((k) => TIPOS[k].activo), frecuencia_meses: 3, cliente_id: S.cli !== "all" ? S.cli : "" };
   if (!DB.clientes.length) return { t: "Nuevo equipo", h: `<div class="card pad" style="text-align:center"><p style="font-size:14px;color:var(--muted)">Primero registra al menos un cliente (el dueño del local donde están los equipos).</p><button class="btn pri" onclick="clienteForm()">${ic("plus")} Nuevo cliente</button></div>` };
   const v = (k) => esc(e[k] ?? "");
   return { t: id ? "Editar " + e.codigo : "Nuevo equipo", noTabs: true, h: `
   <div class="field"><label>Cliente</label><select class="input" id="f_cliente_id">${DB.clientes.map((c) => `<option value="${c.id}" ${c.id === e.cliente_id ? "selected" : ""}>${esc(c.nombre)}</option>`).join("")}</select></div>
-  <div class="field"><label>Tipo de equipo</label><select class="input" id="f_tipo">${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}" ${k === e.tipo ? "selected" : ""}>${esc(t.n)}</option>`).join("")}</select></div>
+  <div class="field"><label>Tipo de equipo</label><select class="input" id="f_tipo">${Object.entries(TIPOS).filter(([k, t]) => t.activo || k === e.tipo).map(([k, t]) => `<option value="${k}" ${k === e.tipo ? "selected" : ""}>${esc(t.n)}</option>`).join("")}</select></div>
   <div class="btns"><div class="field" style="flex:1"><label>Marca</label><input class="input" id="f_marca" value="${v("marca")}" placeholder="Midea"></div><div class="field" style="flex:1"><label>Modelo</label><input class="input" id="f_modelo" value="${v("modelo")}"></div></div>
   <div class="btns"><div class="field" style="flex:1"><label>Capacidad</label><input class="input" id="f_capacidad" value="${v("capacidad")}" placeholder="18 000 BTU"></div><div class="field" style="flex:1"><label>Refrigerante</label><input class="input" id="f_refrigerante" value="${v("refrigerante")}" placeholder="R-410A"></div></div>
   <div class="field"><label>Ubicación</label><input class="input" id="f_ubicacion" value="${v("ubicacion")}" placeholder="Piso 3 · Sala de reuniones"></div>
@@ -922,10 +974,11 @@ async function delEq(id) {
 /* ----- registro de servicio ----- */
 function startSrv(id) {
   const e = eqById(id), t = tipoOf(e);
-  S.draft = { id: uuid(), equipo_id: id, step: 0, tipo: "Preventivo", resultado: "operativo", items: t.items.slice(), checks: t.items.map(() => false), med: {}, fotos: [], obs: "", firma: null, firmante: cliById(e.cliente_id).contacto || "" };
+  S.draft = { id: uuid(), equipo_id: id, step: 0, tipo: "Preventivo", resultado: "operativo", items: t.items.slice(), checks: t.items.map(() => false), med: {}, fotos: [], obs: "", firma: null, firmante: cliById(e.cliente_id).contacto || "",
+    plantilla_id: t.id, plantilla_version: t.version, params: clon(t.params) };
   go("servicio", id);
 }
-const STEPS = ["Checklist", "Mediciones", "Fotos", "Firma"];
+const STEPS = ["Checklist", "Parámetros", "Fotos", "Firma"];
 SCR.servicio = (id) => {
   const d = S.draft, e = eqById(id), t = tipoOf(e);
   if (!d) { setTimeout(back); return { t: "", h: "" }; }
@@ -938,19 +991,23 @@ SCR.servicio = (id) => {
    <div class="card">${d.items.map((it, i) => `<button class="chk ${d.checks[i] ? "on" : ""}" onclick="toggleChk(${i},this)"><span class="box">${ic("check", 14, 3.2)}</span><span>${esc(it)}</span></button>`).join("")}</div>
    <button class="btn ghost mt" onclick="addTarea()">${ic("plus")} Agregar tarea</button>`;
   } else if (d.step === 1) {
-    body = `<div class="meds">${t.med.map((m) => `<div class="card med"><label>${MED[m].l}</label><div class="iw">
-     <input inputmode="decimal" placeholder="—" value="${esc(d.med[m] || "")}" oninput="setMed('${m}',this.value)"><span>${MED[m].u}</span></div></div>`).join("")}</div>
-    <div id="dtbox" class="mt">${dtChip()}</div>
-    <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">El informe compara cada medición con el servicio anterior.</p>`;
+    body = `${d.params.length ? d.params.map(parHTML).join("") : `<div class="card"><div class="empty">Este tipo de equipo no tiene parámetros. ${isAdmin() ? "Agrégalos en Más → Plantillas." : "Pide a tu supervisor que los configure."}</div></div>`}
+    <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">${EXIGE_TODO.includes(d.tipo) ? `<b style="color:var(--bad)">*</b> Obligatorio en un servicio ${esc(d.tipo.toLowerCase())}.` : `En un servicio ${esc(d.tipo.toLowerCase())} los parámetros son opcionales.`} El criterio de aceptación lo define tu empresa y el informe lo muestra junto a cada valor.</p>`;
   } else if (d.step === 2) {
-    body = `<div class="fotos">${d.fotos.map((f, i) => `<div class="foto"><img src="${f.src}" alt=""><span class="lbl">${esc(f.lbl)}</span><button class="x" onclick="S.draft.fotos.splice(${i},1);rerender()">${ic("x", 14, 2.6)}</button></div>`).join("")}
-    <label class="foto add">${ic("cam", 26)}<div>Tomar foto<br><b>${d.fotos.length % 2 ? "Después" : "Antes"}</b></div>
+    const nPar = d.fotos.filter((f) => f.param).length;
+    body = `${nPar ? `<p style="font-size:12.5px;color:var(--muted);margin:0 4px 10px">${nPar} foto${nPar === 1 ? "" : "s"} de parámetros ya adjunta${nPar === 1 ? "" : "s"}. Aquí van las fotos generales (antes y después).</p>` : ""}<div class="fotos">${d.fotos.map((f, i) => (f.param ? "" : `<div class="foto"><img src="${f.src}" alt=""><span class="lbl">${esc(f.lbl)}</span><button class="x" onclick="S.draft.fotos.splice(${i},1);rerender()">${ic("x", 14, 2.6)}</button></div>`)).join("")}
+    <label class="foto add">${ic("cam", 26)}<div>Tomar foto<br><b>${generales(d) % 2 ? "Después" : "Antes"}</b></div>
      <input type="file" accept="image/*" capture="environment" hidden onchange="addFoto(this)"></label>
     <label class="foto add">${ic("upload", 24)}<div>Desde la galería</div><input type="file" accept="image/*" multiple hidden onchange="addFoto(this)"></label></div>
     ${S.mode === "demo" ? `<button class="btn sec2 mt" onclick="sampleFoto()">${ic("plus")} Usar foto de ejemplo</button>` : ""}
     <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">Las fotos se reducen para gastar pocos datos. Sin señal se guardan en el teléfono y se envían después.</p>`;
   } else {
-    body = `<div class="field"><label>¿Cómo queda el equipo?</label><div class="tipo-chips" style="margin:0">${[["operativo", "Operativo"], ["falla", "Con falla"]].map(([k, l]) => `<button class="chip ${d.resultado === k ? "on" : ""}${k === "falla" ? " chipbad" : ""}" onclick="S.draft.resultado='${k}';rerender()">${l}</button>`).join("")}</div></div>
+    const ev = evalMeds(d.params, d.med), fuera = (st) => d.params.filter((p) => ev[p.k] === st).map((p) => `${esc(p.l)} (${esc(valTxt(p, valorPar(p, d.med)))})`);
+    const fallas = fuera("falla"), obs = fuera("obs");
+    if (fallas.length) d.resultado = "falla";
+    body = `${fallas.length ? `<div class="card pad" style="background:var(--badbg);font-size:13px;margin-bottom:12px"><b>Fuera de lo aceptable:</b> ${fallas.join(", ")}.<br>Según el criterio de tu empresa, el equipo queda <b>con falla</b>. Describe la falla en las observaciones.</div>` : ""}
+    ${obs.length ? `<div class="card pad" style="background:var(--warnbg);font-size:13px;margin-bottom:12px"><b>Observaciones:</b> ${obs.join(", ")} fuera del rango aceptable. Anota tu recomendación.</div>` : ""}
+    <div class="field"><label>¿Cómo queda el equipo?</label><div class="tipo-chips" style="margin:0">${[["operativo", "Operativo"], ["falla", "Con falla"]].map(([k, l]) => `<button class="chip ${d.resultado === k ? "on" : ""}${k === "falla" ? " chipbad" : ""}" ${k === "operativo" && fallas.length ? "disabled" : ""} onclick="S.draft.resultado='${k}';rerender()">${l}</button>`).join("")}</div></div>
     <div class="field"><label>Observaciones y recomendaciones</label><textarea class="input" placeholder="Ej.: se recomienda cambiar capacitor…" oninput="S.draft.obs=this.value">${esc(d.obs)}</textarea></div>
     <div class="field"><label>Nombre de quien recibe</label><input class="input" value="${esc(d.firmante)}" oninput="S.draft.firmante=this.value"></div>
     <div class="field"><label style="display:flex;justify-content:space-between">Firma del cliente <a style="color:var(--teal);font-weight:600;cursor:pointer" onclick="clearFirma()">Borrar</a></label>
@@ -962,7 +1019,7 @@ SCR.servicio = (id) => {
    <div class="steps">${STEPS.map((_, i) => `<div class="${i <= d.step ? "on" : ""}"></div>`).join("")}</div>
    ${body}
    <div class="btns mt2">${d.step > 0 ? `<button class="btn sec2" onclick="S.draft.step--;render('pop')">Atrás</button>` : `<button class="btn sec2" onclick="cancelSrv()">Cancelar</button>`}
-    <button class="btn pri" onclick="${last ? "busy(this,finishSrv)" : "S.draft.step++;render('push')"}">${last ? ic("doc") + " Guardar informe" : "Siguiente"}</button></div>`,
+    <button class="btn pri" onclick="${last ? "busy(this,finishSrv)" : "nextStep()"}">${last ? ic("doc") + " Guardar informe" : "Siguiente"}</button></div>`,
    after() { if (d.step === 3) initFirma(); } };
 };
 async function cancelSrv() { if (await confirmar("¿Descartar este servicio? Se perderá lo que llenaste.", "Descartar", true)) { S.draft = null; back(); } }
@@ -972,16 +1029,59 @@ function addTarea() {
    <button class="btn pri" onclick="const v=$('#nt').value.trim();if(v){S.draft.items.push(v);S.draft.checks.push(true)}rerender()">Agregar</button>`);
   setTimeout(() => $("#nt") && $("#nt").focus(), 300);
 }
-function setMed(m, v) { S.draft.med[m] = v.replace(",", "."); const b = $("#dtbox"); if (b) b.innerHTML = dtChip(); }
-function dtChip() {
-  const m = S.draft.med; let out = "";
-  const chip = (icon, titulo, ok, rango) => `<div class="card pad row mt"><div class="ico" style="background:${ok ? "var(--okbg)" : "var(--warnbg)"};color:${ok ? "var(--ok)" : "var(--warn)"}">${ic(icon)}</div>
-    <div class="grow"><div class="t1">${titulo}</div><div class="t2">${ok ? `Dentro del rango típico (${rango})` : `Fuera del rango típico (${rango}): revisar`}</div></div></div>`;
-  if (m.t_retorno && m.t_suministro) { const dt = Math.round((m.t_retorno - m.t_suministro) * 10) / 10; out += chip("gauge", `ΔT aire: ${dt} °C`, dt >= 8 && dt <= 14, "8 – 14 °C"); }
-  if (m.t_agua_in && m.t_agua_out) { const dt = Math.round((m.t_agua_in - m.t_agua_out) * 10) / 10; out += chip("drop", `ΔT agua helada: ${dt} °C`, dt >= 4 && dt <= 7, "4 – 7 °C"); }
-  return out;
+const generales = (d) => d.fotos.filter((f) => !f.param).length;
+function parHTML(p) {
+  const d = S.draft, v = String(d.med[p.k] ?? ""), req = p.req && p.t !== "dif" && EXIGE_TODO.includes(d.tipo);
+  let inp;
+  if (p.t === "num") inp = `<div class="iw"><input inputmode="decimal" placeholder="—" value="${esc(v)}" oninput="setPar('${p.k}',this.value)" aria-label="${esc(p.l)}"><span>${esc(p.u || "")}</span></div>`;
+  else if (p.t === "txt") inp = `<input class="input" value="${esc(v)}" maxlength="300" oninput="setPar('${p.k}',this.value)" aria-label="${esc(p.l)}">`;
+  else if (p.t === "dif") inp = `<div class="iw"><b id="pv_${p.k}" class="calc">${esc(valorPar(p, d.med) || "—")}</b><span>${esc(p.u || "")} · calculado</span></div>`;
+  else inp = `<div class="tipo-chips" style="margin:0">${(p.t === "sino" ? ["Sí", "No"] : p.op).map((o) => `<button class="chip ${v === o ? "on" : ""}" data-v="${esc(o)}" onclick="setOpc('${p.k}',this)">${esc(o)}</button>`).join("")}</div>`;
+  const fotos = d.fotos.map((f, i) => [f, i]).filter(([f]) => f.param === p.k);
+  return `<div class="card pad par mb" id="par_${p.k}">
+   <div class="row" style="align-items:flex-start"><div class="grow"><div class="t1">${esc(p.l)}${req ? ' <b style="color:var(--bad)">*</b>' : ""}</div><div class="t2" style="white-space:normal">Aceptable: ${esc(rangoTxt(p))}${p.sev === "falla" && rangoTxt(p) !== "Sin criterio" ? " · si no cumple, el equipo queda con falla" : ""}</div></div><span id="ps_${p.k}">${estPill(p)}</span></div>
+   <div class="parin">${inp}</div>
+   ${p.t === "dif" ? "" : `<div class="parfotos">${fotos.map(([f, i]) => `<div class="pf"><img src="${f.src}" alt="Foto de ${esc(p.l)}"><button class="x" onclick="S.draft.fotos.splice(${i},1);rerender()" aria-label="Quitar foto">${ic("x", 12, 2.6)}</button></div>`).join("")}
+    <label class="pfadd">${ic("cam", 18)}<span>Foto</span><input type="file" accept="image/*" capture="environment" hidden onchange="addFoto(this,'${p.k}')"></label>
+    <label class="pfadd">${ic("upload", 16)}<span>Galería</span><input type="file" accept="image/*" multiple hidden onchange="addFoto(this,'${p.k}')"></label>
+    ${S.mode === "demo" ? `<button class="pfadd" onclick="sampleFoto('${p.k}')">${ic("plus", 16)}<span>Ejemplo</span></button>` : ""}
+    ${p.foto === "req" ? `<span class="t2" style="font-weight:600;color:${fotos.length ? "var(--ok)" : "var(--bad)"}">Foto obligatoria</span>` : ""}</div>`}
+  </div>`;
 }
-function addFoto(inp) {
+function estPill(p) {
+  const st = evalPar(p, valorPar(p, S.draft.med));
+  return st && EST[st] ? `<span class="pill ${EST[st][2]}">${st === "ok" ? "Cumple" : st === "obs" ? "Observación" : "Falla"}</span>` : "";
+}
+function refreshPars() {
+  S.draft.params.forEach((p) => {
+    const s1 = $("#ps_" + p.k); if (s1) s1.innerHTML = estPill(p);
+    const s2 = $("#pv_" + p.k); if (s2) s2.textContent = valorPar(p, S.draft.med) || "—";
+  });
+}
+function setPar(k, v) { const p = S.draft.params.find((x) => x.k === k); S.draft.med[k] = p && p.t === "num" ? v.replace(",", ".").trim() : v; refreshPars(); }
+function setOpc(k, el) {
+  const v = el.dataset.v, igual = S.draft.med[k] === v;
+  S.draft.med[k] = igual ? "" : v; // tocar otra vez la misma opción la desmarca
+  el.parentNode.querySelectorAll(".chip").forEach((c) => c.classList.toggle("on", !igual && c === el));
+  refreshPars();
+}
+// Lo mismo que exige el servidor: obligatorios, números válidos y fotos obligatorias
+function faltante(d) {
+  for (const p of d.params) {
+    if (p.t === "dif") continue;
+    const v = String(d.med[p.k] ?? "").trim();
+    if (!v) { if (p.req && EXIGE_TODO.includes(d.tipo)) return { k: p.k, msg: `Falta «${p.l}»` }; continue; }
+    if (p.t === "num" && !NUM_RE.test(v)) return { k: p.k, msg: `«${p.l}» debe ser un número` };
+    if (p.foto === "req" && !d.fotos.some((f) => f.param === p.k)) return { k: p.k, msg: `Falta la foto de «${p.l}»` };
+  }
+  return null;
+}
+function nextStep() {
+  const d = S.draft;
+  if (d.step === 1) { const f = faltante(d); if (f) { toast(f.msg); const el = $("#par_" + f.k); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); return; } }
+  d.step++; render("push");
+}
+function addFoto(inp, param) {
   const files = [...(inp.files || [])]; if (!files.length) return;
   let left = files.length;
   files.forEach((f) => {
@@ -993,21 +1093,22 @@ function addFoto(inp) {
       const now = new Date(); x.font = `${Math.round(c.width / 40)}px sans-serif`; x.fillStyle = "rgba(0,0,0,.45)";
       const txt = now.toLocaleString("es-PE"); const tw = x.measureText(txt).width;
       x.fillRect(c.width - tw - 24, c.height - c.width / 40 - 18, tw + 16, c.width / 40 + 12); x.fillStyle = "#fff"; x.fillText(txt, c.width - tw - 16, c.height - 14);
-      S.draft.fotos.push({ src: c.toDataURL("image/jpeg", 0.72), lbl: S.draft.fotos.length % 2 ? "Después" : "Antes" });
+      const p = param && S.draft.params.find((x) => x.k === param);
+      S.draft.fotos.push(p ? { src: c.toDataURL("image/jpeg", 0.72), lbl: p.l, param } : { src: c.toDataURL("image/jpeg", 0.72), lbl: generales(S.draft) % 2 ? "Después" : "Antes" });
       URL.revokeObjectURL(img.src); if (--left === 0) rerender();
     };
     img.onerror = () => { if (--left === 0) rerender(); toast("No se pudo leer una imagen"); };
     img.src = URL.createObjectURL(f);
   });
 }
-function sampleFoto() {
-  const antes = S.draft.fotos.length % 2 === 0, c = document.createElement("canvas"); c.width = 640; c.height = 480; const x = c.getContext("2d");
+function sampleFoto(param) {
+  const p = param && S.draft.params.find((x) => x.k === param), antes = !p && generales(S.draft) % 2 === 0, c = document.createElement("canvas"); c.width = 640; c.height = 480; const x = c.getContext("2d");
   const g = x.createLinearGradient(0, 0, 640, 480); g.addColorStop(0, antes ? "#8a7b66" : "#cfd8de"); g.addColorStop(1, antes ? "#4f463a" : "#93a4b0"); x.fillStyle = g; x.fillRect(0, 0, 640, 480);
   x.fillStyle = antes ? "#3b342b" : "#eef3f6"; x.fillRect(120, 110, 400, 230);
   x.strokeStyle = antes ? "#2b261f" : "#b9c6cf"; x.lineWidth = 6; for (let i = 0; i < 22; i++) { x.beginPath(); x.moveTo(140 + i * 17, 130); x.lineTo(140 + i * 17, 320); x.stroke(); }
   if (antes) { x.fillStyle = "rgba(90,80,60,.6)"; for (let i = 0; i < 90; i++) { x.beginPath(); x.arc(140 + Math.random() * 360, 130 + Math.random() * 190, 3 + Math.random() * 7, 0, 7); x.fill(); } }
-  x.fillStyle = "rgba(0,0,0,.5)"; x.fillRect(0, 420, 640, 60); x.fillStyle = "#fff"; x.font = "bold 26px sans-serif"; x.fillText((antes ? "ANTES" : "DESPUÉS") + " · Serpentín (ejemplo)", 20, 460);
-  S.draft.fotos.push({ src: c.toDataURL("image/jpeg", 0.7), lbl: antes ? "Antes" : "Después" }); rerender();
+  x.fillStyle = "rgba(0,0,0,.5)"; x.fillRect(0, 420, 640, 60); x.fillStyle = "#fff"; x.font = "bold 26px sans-serif"; x.fillText(p ? `${p.l}: ${valTxt(p, valorPar(p, S.draft.med) || "—")} (ejemplo)` : (antes ? "ANTES" : "DESPUÉS") + " · Serpentín (ejemplo)", 20, 460);
+  S.draft.fotos.push(p ? { src: c.toDataURL("image/jpeg", 0.7), lbl: p.l, param } : { src: c.toDataURL("image/jpeg", 0.7), lbl: antes ? "Antes" : "Después" }); rerender();
 }
 function initFirma() {
   const c = $("#firma"), r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1; c.width = r.width * dpr; c.height = r.height * dpr;
@@ -1021,12 +1122,19 @@ function initFirma() {
 }
 function clearFirma() { S.draft.firma = null; rerender(); }
 async function finishSrv() {
-  const d = S.draft;
+  const d = S.draft, f = faltante(d);
+  if (f) { toast(f.msg); d.step = 1; render("pop"); return; }
+  const ev = evalMeds(d.params, d.med);
+  if (Object.values(ev).includes("falla")) d.resultado = "falla";
   if (d.resultado === "falla" && !d.obs.trim()) { toast("Describe la falla en las observaciones"); return; }
+  const mediciones = {};
+  d.params.forEach((p) => { const v = valorPar(p, d.med); if (v !== "") mediciones[p.k] = v; });
+  const fotos = d.fotos.filter((x) => !x.param || mediciones[x.param] !== undefined); // foto de un parámetro sin valor: no va al informe
   if (!d.firma && !(await confirmar("El cliente no ha firmado. ¿Guardar el informe sin firma?", "Guardar sin firma"))) return;
   const now = new Date();
   const s = { id: d.id, empresa_id: S.empresaId, equipo_id: d.equipo_id, tecnico_id: S.uid, tecnico_nombre: S.nombre, fecha: iso(today()), hora: now.toTimeString().slice(0, 5), tipo: d.tipo, resultado: d.resultado || "operativo",
-    items: d.items, checks: d.checks, mediciones: Object.fromEntries(Object.entries(d.med).filter(([, v]) => v !== "")), observaciones: d.obs.trim() || "Sin observaciones.", firmante: d.firmante.trim(), firma: d.firma, fotos: d.fotos };
+    items: d.items, checks: d.checks, mediciones, evaluacion: ev, plantilla_id: d.plantilla_id, plantilla_version: d.plantilla_version, _params: d.params,
+    observaciones: d.obs.trim() || "Sin observaciones.", firmante: d.firmante.trim(), firma: d.firma, fotos };
   await saveServicio(s);
   S.draft = null;
   S.stack = [S.stack[0], { n: "informe", a: s.id }]; render("push");
@@ -1037,7 +1145,6 @@ async function finishSrv() {
 const urlCache = new Map();
 function reportHTML(s) {
   const e = eqById(s.equipo_id) || { codigo: "?", tipo: "split" }, t = tipoOf(e), c = cliById(e.cliente_id), emp = DB.empresa || {};
-  const meds = [...new Set([...t.med, ...Object.keys(MED)])].filter((k) => s.mediciones && s.mediciones[k] != null && s.mediciones[k] !== "");
   const prev = srvOf(e.id).filter((x) => x.id !== s.id && (x.fecha < s.fecha || (x.fecha === s.fecha && (x.numero || 1e9) < (s.numero || 1e9))))[0];
   const items = s.items && s.items.length ? s.items : t.items;
   return `<div class="rep">
@@ -1046,12 +1153,31 @@ function reportHTML(s) {
    <div class="g2"><table><tr><th colspan="2">Cliente</th></tr><tr><td>Razón social</td><td>${esc(c.nombre)}</td></tr><tr><td>Dirección</td><td>${esc(c.direccion || "—")}</td></tr><tr><td>Contacto</td><td>${esc(c.contacto || "—")}</td></tr></table>
     <table><tr><th colspan="2">Equipo ${esc(e.codigo)}</th></tr><tr><td>Tipo</td><td>${esc(t.n)} ${esc(e.capacidad || "")}</td></tr><tr><td>Marca / modelo</td><td>${esc([e.marca, e.modelo].filter(Boolean).join(" ") || "—")}</td></tr><tr><td>Ubicación</td><td>${esc(e.ubicacion || "—")}</td></tr><tr><td>Refrigerante</td><td>${esc(e.refrigerante || "—")}</td></tr></table></div>
    <h4>Actividades realizadas</h4><table>${items.map((it, i) => `<tr><td>${esc(it)}</td><td style="width:70px">${s.checks && s.checks[i] ? '<span class="okc">✓ Hecho</span>' : '<span class="badc">✗ No</span>'}</td></tr>`).join("")}</table>
-   ${meds.length ? `<h4>Mediciones</h4><table><tr><th>Parámetro</th><th>Actual</th><th>Anterior</th></tr>${meds.map((k) => `<tr><td>${MED[k].l}</td><td><b>${esc(s.mediciones[k])} ${MED[k].u}</b></td><td>${prev && prev.mediciones && prev.mediciones[k] ? esc(prev.mediciones[k]) + " " + MED[k].u : "—"}</td></tr>`).join("")}</table>` : ""}
-   ${s.fotos && s.fotos.length ? `<h4>Registro fotográfico</h4><div class="ph">${s.fotos.map((f) => `<figure style="margin:0"><img ${f.src ? `src="${f.src}"` : `data-path="${esc(f.path)}" src="${urlCache.get(f.path) || "data:image/gif;base64,R0lGODlhAQABAAAAACw="}"`} alt=""><figcaption>${esc(f.lbl)}</figcaption></figure>`).join("")}</div>` : ""}
+   ${parametrosHTML(s, prev)}
+   ${(s.fotos || []).some((f) => !f.param) ? `<h4>Registro fotográfico</h4><div class="ph">${s.fotos.filter((f) => !f.param).map((f) => figura(f, f.lbl)).join("")}</div>` : ""}
    <h4>Observaciones</h4><div>${esc(s.observaciones || "—")}</div>
    <div style="margin-top:8px">Estado del equipo al terminar: ${s.resultado === "falla" ? '<b class="badc">Con falla</b>' : '<b class="okc">Operativo</b>'}</div>
    <div class="sign"><div>${esc(s.tecnico_nombre || "")}<br>Técnico responsable</div><div>${s.firma && FIRMA_RE.test(s.firma) ? `<img src="${esc(s.firma)}" alt="">` : s.firma === undefined ? `<i style="color:#9aa">…</i><br>` : `<i style="color:#9aa">Sin firma</i><br>`}${esc(s.firmante || "")}<br>Recibido por el cliente</div></div>
    <div class="foot"><div>Próximo mantenimiento preventivo: <b>${fdate(REINICIA_PREVENTIVO.includes(s.tipo) ? addMonths(parseISO(s.fecha), e.frecuencia_meses || 3) : estado(e).prox)}</b><br>Escanee el QR para ver el historial completo del equipo.<br>Generado con MantenQR</div>${qrSvg(qrText(e))}</div></div>`;
+}
+const figura = (f, cap) => `<figure style="margin:0"><img ${f.src ? `src="${f.src}"` : `data-path="${esc(f.path)}" src="${urlCache.get(f.path) || "data:image/gif;base64,R0lGODlhAQABAAAAACw="}"`} alt=""><figcaption>${esc(cap)}</figcaption></figure>`;
+// Parámetros con su criterio de aceptación (el de la versión de la plantilla que se usó ese día) y su evidencia
+function parametrosHTML(s, prev) {
+  const med = s.mediciones || {}, pm = (prev && prev.mediciones) || {}, pl = plOf(s);
+  if (!pl) { // informes anteriores a las plantillas
+    const ks = Object.keys(med).filter((k) => med[k] !== "" && med[k] != null);
+    return ks.length ? `<h4>Mediciones</h4><table><tr><th>Parámetro</th><th>Actual</th><th>Anterior</th></tr>${ks.map((k) => { const m = MED[k] || { l: k, u: "" }; return `<tr><td>${esc(m.l)}</td><td><b>${esc(valTxt(m, med[k]))}</b></td><td>${pm[k] ? esc(valTxt(m, pm[k])) : "—"}</td></tr>`; }).join("")}</table>` : "";
+  }
+  const ps = pl.parametros.filter((p) => med[p.k] != null && med[p.k] !== "");
+  if (!ps.length) return "";
+  const ev = s.evaluacion || evalMeds(pl.parametros, med), con = ps.filter((p) => EST[ev[p.k]]);
+  const n = (st) => con.filter((p) => ev[p.k] === st).length, nObs = n("obs"), nF = n("falla");
+  const fotos = (s.fotos || []).filter((f) => f.param);
+  return `<h4>Parámetros${pl.nombre ? ` · criterio «${esc(pl.nombre)}» v${s.plantilla_version || 1}` : ""}</h4>
+   ${con.length ? `<div class="evres ${nF ? "bad" : nObs ? "warn" : "ok"}">${n("ok")} de ${con.length} parámetros dentro de lo aceptable${nObs ? ` · ${nObs} observación${nObs === 1 ? "" : "es"}` : ""}${nF ? ` · ${nF} falla${nF === 1 ? "" : "s"}` : ""}</div>` : ""}
+   <table><tr><th>Parámetro</th><th>Valor</th><th>Aceptable</th><th>Resultado</th><th>Anterior</th></tr>${ps.map((p) => { const e = EST[ev[p.k]];
+     return `<tr><td>${esc(p.l)}${fotos.some((f) => f.param === p.k) ? ' <span title="Con foto">📷</span>' : ""}</td><td><b>${esc(valTxt(p, med[p.k]))}</b></td><td>${esc(rangoTxt(p))}</td><td>${e ? `<span class="${e[1]}">${e[0]}</span>` : "—"}</td><td>${pm[p.k] ? esc(valTxt(p, pm[p.k])) : "—"}</td></tr>`; }).join("")}</table>
+   ${fotos.length ? `<h4>Evidencia de los parámetros</h4><div class="ph">${fotos.map((f) => { const p = pl.parametros.find((x) => x.k === f.param); return figura(f, p ? `${p.l}: ${valTxt(p, med[p.k] ?? "—")}` : f.lbl); }).join("")}</div>` : ""}`;
 }
 async function hydrate(root) {
   if (S.mode !== "cloud") return;
@@ -1143,6 +1269,7 @@ const IND = {
   disp: { n: "Disponibilidad", f: "Equipos operativos ÷ equipos activos", meta: "Verde ≥ 90 % · ámbar 80–89 % · rojo < 80 %", por: "Un equipo deja de estar disponible cuando un técnico lo reporta con falla o cuando está en un taller externo." },
   prev: { n: "Preventivo al día", f: "Equipos con su preventivo vigente ÷ equipos activos", meta: "Verde ≥ 90 % · ámbar 70–89 % · rojo < 70 %", por: "Se vence cuando pasa la frecuencia del equipo (p. ej. cada 3 meses) sin un servicio registrado. Los equipos sin historial cuentan como no vigentes." },
   corr: { n: "Índice de correctivo", f: "Servicios correctivos ÷ total de servicios (últimos 90 días)", meta: "Verde ≤ 5 % · ámbar 6–10 % · rojo > 10 %", por: "Si sube, el preventivo no está evitando las fallas: revisa frecuencias y checklists." },
+  fuera: { n: "Parámetros fuera de rango", f: "Parámetros que no cumplen el criterio de tu plantilla ÷ parámetros medidos que tienen criterio (últimos 90 días)", meta: "Verde ≤ 5 % · ámbar 6–15 % · rojo > 15 %", por: "Muestra equipos que trabajan fuera de su punto óptimo aunque todavía no fallen: es una alerta temprana para anticipar correctivos. Los criterios se configuran en Más → Plantillas." },
   rep: { n: "Taller externo", f: "Reparaciones abiertas cuyo retorno estimado ya pasó", meta: "Verde: ninguna con retraso · rojo: una o más", por: "Cada envío a taller lleva una fecha estimada de retorno. Aquí ves cuáles se pasaron para reclamar al proveedor." },
 };
 function indicadores() {
@@ -1152,11 +1279,13 @@ function indicadores() {
   const desde = iso(addDays(T, -90)), srv = allSrv().filter((x) => x.fecha >= desde), nc = srv.filter((x) => x.tipo === "Correctivo").length, corr = srv.length ? Math.round(100 * nc / srv.length) : 0;
   const ab = (DB.reparaciones || []).filter((r) => !r.retornado && eqById(r.equipo_id)), tarde = ab.filter((r) => repEstado(r).k === "bad").length;
   const cerr = (DB.reparaciones || []).filter((r) => r.retornado), prom = cerr.length ? Math.round(cerr.reduce((a, r) => a + (parseISO(r.retornado) - parseISO(r.enviado)) / DAY, 0) / cerr.length) : null;
+  const evs = srv.flatMap((x) => Object.values(x.evaluacion || {})).filter((x) => EST[x]), nfu = evs.filter((x) => x !== "ok").length, fu = evs.length ? Math.round(100 * nfu / evs.length) : 0;
   const sem = (v, g, a, inv) => (inv ? (v <= g ? "ok" : v <= a ? "warn" : "bad") : v >= g ? "ok" : v >= a ? "warn" : "bad");
   return [
     { id: "disp", n: IND.disp.n, v: disp + "%", k: sem(disp, 90, 80), sub: `${op} de ${eqs.length} operativos` },
     { id: "prev", n: IND.prev.n, v: prev + "%", k: sem(prev, 90, 70), sub: `${vig} de ${eqs.length} vigentes` },
     { id: "corr", n: IND.corr.n, v: srv.length ? corr + "%" : "—", k: srv.length ? sem(corr, 5, 10, true) : "info", sub: `${nc} de ${srv.length} servicios (90 d)` },
+    { id: "fuera", n: IND.fuera.n, v: evs.length ? fu + "%" : "—", k: evs.length ? sem(fu, 5, 15, true) : "info", sub: `${nfu} de ${evs.length} parámetros (90 d)` },
     { id: "rep", n: IND.rep.n, v: String(tarde), k: tarde ? "bad" : "ok", sub: `con retraso · ${ab.length} en taller${prom != null ? ` · prom. ${prom} d` : ""}` },
   ];
 }
@@ -1225,7 +1354,7 @@ SCR.mas = () => ({ t: "Más", h: `
       ["Exportar informes a Excel", "Todos los servicios registrados", "dl", "busy(this,exportar)"],
       esAdmin() && ["Datos de la empresa", "Nombre, RUC y teléfono del informe", "edit", "go('empresa')"],
       esAdmin() && ["Codificación de equipos", Object.keys((DB.empresa || {}).prefijos || {}).length ? "Por familia: " + Object.values(DB.empresa.prefijos).slice(0, 3).join(", ") + "…" : "Todos como EQ-0001 · activar por familia", "qr", "go('codificacion')"],
-      ["Plantillas de checklist", `${Object.keys(TIPOS).length} tipos de equipo`, "check", "go('plantillas')"]]
+      ["Plantillas de mantenimiento", `${Object.values(TIPOS).filter((t) => t.activo).length} tipos de equipo · tareas, parámetros y criterios`, "check", "S.pl=null;go('plantillas')"]]
      .filter(Boolean).map(([a, b, i, f]) => `<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}
   </div>
   <div class="card list mt">${installItem()}${cuentaItems()}</div>` });
@@ -1428,8 +1557,128 @@ async function recodificar() {
   for (const e of lista) { e.codigo = nextCodigo(e.tipo, usados); usados.push(e.codigo); }
   await persist(); rerender(); toast(`${lista.length} equipos recodificados`);
 }
-SCR.plantillas = () => ({ t: "Plantillas", h: `<p style="font-size:13px;color:var(--muted);margin:0 4px">En cada servicio el técnico puede agregar tareas extra. Plantillas editables: próximamente.</p>` + Object.values(TIPOS).map((t) => `<div class="sec">${esc(t.n)}</div><div class="card pad" style="font-size:14px;line-height:1.7">
-   ${t.items.map((i) => "• " + esc(i)).join("<br>")}<div class="t2" style="margin-top:6px;white-space:normal">Mediciones: ${t.med.map((m) => MED[m].l).join(", ")}</div></div>`).join("") });
+SCR.plantillas = () => {
+  const l = Object.entries(TIPOS).sort((a, b) => b[1].activo - a[1].activo || a[1].n.localeCompare(b[1].n));
+  return { t: "Plantillas", right: isAdmin() ? `<button class="iconbtn" onclick="nuevaPlantilla()" aria-label="Nuevo tipo de equipo">${ic("plus", 22)}</button>` : "", h: `
+  <p style="font-size:13px;color:var(--muted);margin:0 4px 12px">Cada tipo de equipo tiene sus tareas y los parámetros que mide el técnico, con el <b>criterio de aceptación de tu empresa</b>. Cada cambio crea una versión nueva: los informes anteriores conservan el criterio con el que se hicieron.</p>
+  <div class="card list">${l.map(([k, t]) => `<button class="item" onclick="S.pl=null;go('plantilla','${k}')"><div class="ico">${ic(t.icon)}</div><div class="grow"><div class="t1">${esc(t.n)}</div><div class="t2">${t.items.length} tareas · ${t.params.length} parámetros · versión ${t.version}</div></div>${t.activo ? "" : '<span class="pill info">Inactivo</span>'}<span class="chev">${ic("chev", 18)}</span></button>`).join("")}</div>
+  ${isAdmin() ? `<button class="btn pri mt" onclick="nuevaPlantilla()">${ic("plus")} Nuevo tipo de equipo</button>` : ""}` };
+};
+const parResumen = (p) => `${TIPO_DATO[p.t]} · aceptable: ${rangoTxt(p)}${rangoTxt(p) !== "Sin criterio" ? ` · si no: ${p.sev === "falla" ? "falla" : "observación"}` : ""}${p.t !== "dif" && p.foto === "req" ? " · foto obligatoria" : ""}`;
+SCR.plantilla = (k) => {
+  if (!S.pl || S.pl.tipo !== k) { const t = TIPOS[k]; if (!t) return { t: "Plantilla", h: `<div class="empty">Tipo de equipo no encontrado</div>` };
+    S.pl = { id: t.id, tipo: k, nombre: t.n, icono: t.icon, tareas: clon(t.items), parametros: clon(t.params), activo: t.activo, version: t.version }; }
+  const p = S.pl, ro = !isAdmin(), usados = DB.equipos.filter((e) => e.tipo === k).length;
+  if (ro) return { t: p.nombre, h: `<div class="sec">Tareas</div><div class="card pad" style="font-size:14px;line-height:1.7">${p.tareas.map((x) => "• " + esc(x)).join("<br>") || "—"}</div>
+    <div class="sec">Parámetros</div>${listOr(p.parametros.map((x) => `<div class="item"><div class="grow"><div class="t1">${esc(x.l)}${x.req ? " *" : ""}</div><div class="t2" style="white-space:normal">${esc(parResumen(x))}</div></div></div>`), "Sin parámetros")}` };
+  return { t: p.id ? "Plantilla " + p.nombre : "Nuevo tipo de equipo", noTabs: true, h: `
+  <div class="field"><label>Nombre del tipo de equipo</label><input class="input" id="pl_n" value="${esc(p.nombre)}" maxlength="40" oninput="S.pl.nombre=this.value"></div>
+  <div class="field"><label>Ícono</label><div class="tipo-chips" style="margin:0">${ICONOS.map((i) => `<button class="chip ${p.icono === i ? "on" : ""}" aria-label="${i}" onclick="S.pl.icono='${i}';rerender()">${ic(i, 18)}</button>`).join("")}</div></div>
+  <div class="sec">Parámetros a medir · ${p.parametros.length}</div>
+  ${listOr(p.parametros.map((x, i) => `<button class="item" onclick="parSheet(${i})"><div class="grow"><div class="t1">${esc(x.l)}${x.req && x.t !== "dif" ? ' <b style="color:var(--bad)">*</b>' : ""}</div><div class="t2" style="white-space:normal">${esc(parResumen(x))}</div></div><span class="chev">${ic("chev", 18)}</span></button>`), "Sin parámetros")}
+  <button class="btn ghost mt" onclick="parSheet(-1)">${ic("plus")} Agregar parámetro</button>
+  <p style="font-size:12.5px;color:var(--muted);margin:10px 4px"><b style="color:var(--bad)">*</b> obligatorio en preventivos e inspecciones. Todo parámetro permite tomar o subir una foto de evidencia; puedes exigirla.</p>
+  <div class="sec">Tareas del checklist · ${p.tareas.length}</div>
+  ${listOr(p.tareas.map((x, i) => `<div class="item"><span class="grow" style="font-size:14px">${esc(x)}</span><button class="iconbtn" ${i ? "" : "disabled"} onclick="movPl('tareas',${i})" aria-label="Subir">↑</button><button class="iconbtn" onclick="S.pl.tareas.splice(${i},1);rerender()" aria-label="Quitar tarea">${ic("trash", 18)}</button></div>`), "Sin tareas")}
+  <div class="row mt" style="gap:8px"><input class="input" id="pl_t" placeholder="Nueva tarea" maxlength="120" onkeydown="if(event.key==='Enter')addTareaPl()"><button class="btn sec2" style="width:auto;flex:none" onclick="addTareaPl()">Agregar</button></div>
+  ${p.id ? `<div class="card pad mt"><div class="row" style="justify-content:space-between"><div style="font-size:13.5px"><b>${p.activo ? "Activo" : "Inactivo"}</b><div class="t2" style="white-space:normal">${usados} equipo${usados === 1 ? "" : "s"} de este tipo. ${p.activo ? "Si lo desactivas, ya no se ofrece para equipos nuevos." : "No se ofrece para equipos nuevos."}</div></div>
+   <button class="btn sec2" style="width:auto;flex:none" onclick="S.pl.activo=!S.pl.activo;rerender()">${p.activo ? "Desactivar" : "Activar"}</button></div></div>` : ""}
+  <button class="btn pri mt" onclick="busy(this,savePlantilla)">${ic("check")} Guardar plantilla</button>` };
+};
+function addTareaPl() { const v = $("#pl_t").value.trim(); if (!v) return; S.pl.tareas.push(v); rerender(); setTimeout(() => $("#pl_t") && $("#pl_t").focus()); }
+function movPl(lista, i) { const a = S.pl[lista]; if (i > 0) [a[i - 1], a[i]] = [a[i], a[i - 1]]; rerender(); }
+// Clave estable del parámetro (no cambia al renombrarlo, así se comparan informes de distintas versiones)
+function nuevaClave(nombre, ocupadas) {
+  let b = sinTildes(nombre).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 24);
+  if (!/^[a-z]/.test(b)) b = ("p_" + b).slice(0, 24);
+  let k = b, n = 2; while (ocupadas.includes(k)) k = b.slice(0, 26) + "_" + n++;
+  return k;
+}
+function parSheet(i) {
+  const p = i >= 0 ? S.pl.parametros[i] : { t: "num", sev: "obs", foto: "opc", req: true };
+  const nums = S.pl.parametros.filter((x, j) => x.t === "num" && j !== i);
+  const opt = (v, l, cur) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(l)}</option>`;
+  openSheet(`<h3 style="margin:0 0 12px">${i >= 0 ? "Editar parámetro" : "Nuevo parámetro"}</h3>
+   <div class="field"><label>Nombre</label><input class="input" id="pp_l" value="${esc(p.l || "")}" maxlength="60" placeholder="Ej.: Presión de succión"></div>
+   <div class="field"><label>Tipo de dato</label><select class="input" id="pp_t" onchange="ppTipo()">${Object.entries(TIPO_DATO).map(([k, l]) => opt(k, l, p.t)).join("")}</select></div>
+   <div class="btns" data-for="dif"><div class="field" style="flex:1"><label>Valor A</label><select class="input" id="pp_a">${nums.map((x) => opt(x.k, x.l, p.a)).join("")}</select></div>
+    <div class="field" style="flex:1"><label>menos B</label><select class="input" id="pp_b">${nums.map((x, j) => opt(x.k, x.l, p.b || (nums[1] && j === 1 ? x.k : ""))).join("")}</select></div></div>
+   <div class="btns" data-for="num dif"><div class="field" style="flex:1"><label>Mínimo aceptable</label><input class="input" id="pp_min" inputmode="decimal" value="${p.min ?? ""}" placeholder="—"></div>
+    <div class="field" style="flex:1"><label>Máximo aceptable</label><input class="input" id="pp_max" inputmode="decimal" value="${p.max ?? ""}" placeholder="—"></div>
+    <div class="field" style="flex:1"><label>Unidad</label><input class="input" id="pp_u" maxlength="12" value="${esc(p.u || "")}" placeholder="psi"></div></div>
+   <div class="field" data-for="opc"><label>Opciones (separadas por coma)</label><input class="input" id="pp_op" value="${esc((p.op || []).join(", "))}" placeholder="Bueno, Regular, Malo"></div>
+   <div class="field" data-for="opc"><label>Respuestas aceptables (separadas por coma)</label><input class="input" id="pp_ok" value="${p.t === "opc" ? esc((p.ok || []).join(", ")) : ""}" placeholder="Bueno, Regular"></div>
+   <div class="field" data-for="sino"><label>Respuesta aceptable</label><select class="input" id="pp_sino">${opt("Sí", "Sí", (p.ok || [])[0])}${opt("No", "No", (p.ok || [])[0])}${opt("", "Cualquiera (sin criterio)", p.t === "sino" && !(p.ok || []).length ? "" : null)}</select></div>
+   <div class="field" data-for="num dif opc sino"><label>Si no cumple</label><select class="input" id="pp_sev">${opt("obs", "Observación: el equipo sigue operativo", p.sev)}${opt("falla", "Falla: el equipo queda «con falla»", p.sev)}</select></div>
+   <div class="field" data-for="num opc sino txt"><label>Foto de evidencia</label><select class="input" id="pp_foto">${opt("opc", "Opcional (tomar o subir)", p.foto)}${opt("req", "Obligatoria", p.foto)}</select></div>
+   <label class="field row" data-for="num opc sino txt" style="gap:10px;font-size:14px"><input type="checkbox" id="pp_req" ${p.req ? "checked" : ""} style="width:20px;height:20px">Obligatorio en preventivos e inspecciones</label>
+   <button class="btn pri" onclick="savePar(${i})">${ic("check")} ${i >= 0 ? "Aplicar cambios" : "Agregar parámetro"}</button>
+   ${i >= 0 ? `<div class="btns mt"><button class="btn sec2" ${i ? "" : "disabled"} onclick="movPl('parametros',${i})">↑ Subir</button><button class="btn danger" onclick="delPar(${i})">${ic("trash")} Quitar</button></div>` : ""}
+   <p style="font-size:12px;color:var(--muted);margin:10px 4px 0">Los cambios se aplican al pulsar «Guardar plantilla».</p>`);
+  ppTipo();
+}
+function ppTipo() { const t = $("#pp_t").value; document.querySelectorAll("#sheet [data-for]").forEach((el) => (el.style.display = el.dataset.for.split(" ").includes(t) ? "" : "none")); }
+function savePar(i) {
+  const g = (id) => $("#" + id).value.trim(), t = g("pp_t"), l = g("pp_l"), old = i >= 0 ? S.pl.parametros[i] : null;
+  if (!l) return toast("Escribe el nombre del parámetro");
+  const otras = S.pl.parametros.filter((x, j) => j !== i);
+  if (otras.some((x) => norm(x.l) === norm(l))) return toast("Ya hay un parámetro con ese nombre");
+  const p = { k: old && old.t === t ? old.k : nuevaClave(l, otras.map((x) => x.k)), l, t, sev: g("pp_sev") };
+  if (t === "num" || t === "dif") {
+    const mn = g("pp_min").replace(",", "."), mx = g("pp_max").replace(",", "."), u = g("pp_u");
+    if ((mn && !NUM_RE.test(mn)) || (mx && !NUM_RE.test(mx))) return toast("El mínimo y el máximo deben ser números");
+    if (mn) p.min = +mn; if (mx) p.max = +mx; if (u) p.u = u;
+    if (mn && mx && p.min > p.max) return toast("El mínimo es mayor que el máximo");
+  }
+  if (t === "dif") { p.a = g("pp_a"); p.b = g("pp_b"); if (!p.a || !p.b || p.a === p.b) return toast("Elige dos parámetros numéricos distintos (primero agrégalos)"); }
+  if (t === "opc") {
+    const lista = (v) => [...new Set(v.split(",").map((x) => x.trim()).filter(Boolean))];
+    p.op = lista(g("pp_op")); if (p.op.length < 2) return toast("Escribe al menos dos opciones");
+    p.ok = [];
+    for (const o of lista(g("pp_ok"))) { const m = p.op.find((x) => norm(x) === norm(o)); if (!m) return toast(`«${o}» no está entre las opciones`); p.ok.push(m); }
+  }
+  if (t === "sino") { const v = g("pp_sino"); p.ok = v ? [v] : []; }
+  if (t !== "dif") { p.req = $("#pp_req").checked; p.foto = g("pp_foto"); }
+  if (old && old.k !== p.k && S.pl.parametros.some((x) => x.t === "dif" && (x.a === old.k || x.b === old.k))) return toast(`Primero quita el cálculo que usa «${old.l}»`);
+  if (old) S.pl.parametros[i] = p; else S.pl.parametros.push(p);
+  closeSheet(); rerender();
+}
+function delPar(i) {
+  const p = S.pl.parametros[i], usa = S.pl.parametros.find((x) => x.t === "dif" && (x.a === p.k || x.b === p.k));
+  if (usa) return toast(`Primero quita «${usa.l}», que usa este parámetro`);
+  S.pl.parametros.splice(i, 1); closeSheet(); rerender();
+}
+function nuevaPlantilla() {
+  openSheet(`<h3 style="margin:0 0 12px">Nuevo tipo de equipo</h3>
+   <div class="field"><label>Nombre</label><input class="input" id="np_n" maxlength="40" placeholder="Ej.: Cámara de frío"></div>
+   <div class="field"><label>Basado en</label><select class="input" id="np_b"><option value="">Vacío (sin tareas ni parámetros)</option>${Object.entries(TIPOS).map(([k, t]) => `<option value="${k}">${esc(t.n)}</option>`).join("")}</select></div>
+   <button class="btn pri" onclick="crearPlantilla()">Continuar</button>`);
+  setTimeout(() => $("#np_n") && $("#np_n").focus(), 300);
+}
+function crearPlantilla() {
+  const nombre = $("#np_n").value.trim(), base = TIPOS[$("#np_b").value];
+  if (!nombre) return toast("Escribe el nombre");
+  if (Object.values(TIPOS).some((t) => norm(t.n) === norm(nombre))) return toast("Ya existe un tipo con ese nombre");
+  let b = sinTildes(nombre).replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 20); if (b.length < 2) b = "tipo";
+  let k = b, n = 2; while (TIPOS[k]) k = b + "_" + n++;
+  S.pl = { id: null, tipo: k, nombre, icono: base ? base.icon : "box", tareas: base ? clon(base.items) : [], parametros: base ? clon(base.params) : [], activo: true, version: 0 };
+  closeSheet(); go("plantilla", k);
+}
+async function savePlantilla() {
+  const p = S.pl, nombre = p.nombre.trim();
+  if (!nombre) return toast("Escribe el nombre del tipo de equipo");
+  if (Object.entries(TIPOS).some(([k, t]) => k !== p.tipo && norm(t.n) === norm(nombre))) return toast("Ya existe un tipo con ese nombre");
+  const contenido = { tipo: p.tipo, nombre, icono: p.icono, tareas: p.tareas, parametros: p.parametros };
+  const row = { ...contenido, activo: p.activo };
+  if (p.id) row.id = p.id;
+  if (S.mode === "demo") { // en el servidor la versión la lleva el disparador
+    const ant = DB.plantillas.find((x) => x.id === p.id);
+    row.version = !ant ? 1 : JSON.stringify([ant.nombre, ant.icono, ant.tareas, ant.parametros]) !== JSON.stringify([nombre, p.icono, p.tareas, p.parametros]) ? ant.version + 1 : ant.version;
+  }
+  const saved = await save("plantillas", row);
+  if (!DB.plVers.some((v) => v.plantilla_id === saved.id && v.version === saved.version)) { DB.plVers.push({ plantilla_id: saved.id, version: saved.version, contenido }); await persist(); }
+  S.pl = null; back(); toast(`Plantilla guardada · versión ${saved.version}. Los informes anteriores conservan su criterio.`);
+}
 
 /* ----- etiquetas QR ----- */
 function labelHTML(e) {
@@ -1468,11 +1717,12 @@ async function plantillaExcel() {
 }
 function tipoDe(s) {
   const n = norm(s).replace(/\s+/g, "");
-  if (!n) return "split";
-  for (const [k, t] of Object.entries(TIPOS)) if (n === k || n === norm(t.n).replace(/\s+/g, "")) return k;
-  if (/vrv|vrf|condens/.test(n)) return "vrf"; if (/chill/.test(n)) return "chiller"; if (/fan|fancoil/.test(n)) return "fancoil";
-  if (/extrac|ventil/.test(n)) return "extractor"; if (/cass|casset/.test(n)) return "cassette";
-  return "split";
+  const ok = (k) => (TIPOS[k] && TIPOS[k].activo ? k : null), def = ok("split") || Object.keys(TIPOS).find(ok);
+  if (!n) return def;
+  for (const [k, t] of Object.entries(TIPOS)) if (t.activo && (n === k || n === norm(t.n).replace(/\s+/g, ""))) return k;
+  const pistas = [[/vrv|vrf|condens/, "vrf"], [/chill/, "chiller"], [/fan|fancoil/, "fancoil"], [/extrac|ventil/, "extractor"], [/cass|casset/, "cassette"]];
+  for (const [re, k] of pistas) if (re.test(n) && ok(k)) return k;
+  return def;
 }
 function fechaDe(v) {
   if (v == null || v === "") return null;
@@ -1495,7 +1745,7 @@ SCR.importar = () => {
      <div class="t1">${p.rows.length} equipos · ${p.nuevos.length} cliente(s) nuevo(s)</div>
      ${p.errs.length ? `<div class="err">${p.errs.slice(0, 6).map(esc).join("<br>")}${p.errs.length > 6 ? `<br>… y ${p.errs.length - 6} más` : ""}</div>` : ""}
      <div class="prev-wrap mt"><table class="prev"><tr><th>Cliente</th><th>Código</th><th>Tipo</th><th>Capacidad</th><th>Ubicación</th><th>Últ.</th></tr>
-      ${p.rows.slice(0, 50).map((r) => `<tr><td>${esc(r._cliente)}</td><td>${esc(r.codigo || "auto")}</td><td>${esc(TIPOS[r.tipo].n)}</td><td>${esc(r.capacidad || "")}</td><td>${esc(r.ubicacion || "")}</td><td>${r.ultimo_servicio ? fshort(r.ultimo_servicio) : "—"}</td></tr>`).join("")}</table></div>
+      ${p.rows.slice(0, 50).map((r) => `<tr><td>${esc(r._cliente)}</td><td>${esc(r.codigo || "auto")}</td><td>${esc(tipoOf(r).n)}</td><td>${esc(r.capacidad || "")}</td><td>${esc(r.ubicacion || "")}</td><td>${r.ultimo_servicio ? fshort(r.ultimo_servicio) : "—"}</td></tr>`).join("")}</table></div>
      <button class="btn pri mt" ${p.rows.length ? "" : "disabled"} onclick="busy(this,importar)">${ic("check")} Importar ${p.rows.length} equipos</button></div>` : ""}` };
 };
 async function leerExcel(inp) {
@@ -1539,11 +1789,16 @@ async function importar() {
   S.imp = null; S.stack = [{ n: "equipos" }]; S.cli = "all"; render("tab");
   toast(`${rows.length} equipos importados. Ahora puedes imprimir sus etiquetas.`);
 }
+function medTexto(s) {
+  const pl = plOf(s), ev = s.evaluacion || {};
+  return Object.entries(s.mediciones || {}).map(([k, v]) => { const p = pl ? pl.parametros.find((x) => x.k === k) : null, m = p || MED[k] || { l: k };
+    return `${m.l}: ${valTxt(m, v)}${ev[k] === "obs" ? " (observación)" : ev[k] === "falla" ? " (falla)" : ""}`; }).join("; ");
+}
 async function exportar() {
   const X = await loadXLSX();
   const rows = allSrv().sort(sortSrv).map((s) => { const e = eqById(s.equipo_id) || {}; return {
     "N.º": infNum(s), Fecha: s.fecha, Hora: s.hora, Tipo: s.tipo, Cliente: cliById(e.cliente_id).nombre, Equipo: e.codigo, "Tipo de equipo": tipoOf(e).n, Capacidad: e.capacidad, Ubicación: e.ubicacion, Técnico: s.tecnico_nombre, "Equipo quedó": s.resultado === "falla" ? "Con falla" : "Operativo",
-    "Tareas hechas": `${(s.checks || []).filter(Boolean).length}/${(s.items || []).length}`, Mediciones: Object.entries(s.mediciones || {}).map(([k, v]) => `${MED[k] ? MED[k].l : k}: ${v}`).join("; "), Observaciones: s.observaciones, "Recibido por": s.firmante }; });
+    "Tareas hechas": `${(s.checks || []).filter(Boolean).length}/${(s.items || []).length}`, Parámetros: medTexto(s), "Fuera de lo aceptable": Object.values(s.evaluacion || {}).filter((x) => x === "obs" || x === "falla").length, Observaciones: s.observaciones, "Recibido por": s.firmante }; });
   const ws = X.utils.json_to_sheet(rows); const wb = X.utils.book_new(); X.utils.book_append_sheet(wb, ws, "Informes");
   X.writeFile(wb, `MantenQR-informes-${iso(today())}.xlsx`);
 }

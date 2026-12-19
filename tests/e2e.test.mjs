@@ -108,6 +108,26 @@ try {
   await A.p.waitForSelector('text=Usuario: luis.tecnico');
   paso(`crea la cuenta del técnico: empresa ${SLUG}, usuario ${accTec.usuario}, contraseña temporal`);
 
+  await A.p.evaluate(() => { S.stack = [{ n: 'mas' }]; render('tab'); });
+  await A.p.getByText('Plantillas de mantenimiento').click();
+  await A.p.waitForSelector('text=criterio de aceptación de tu empresa');
+  await tap(A.p, 'Split');
+  await A.p.locator('button.item:has-text("Presión de succión")').click();
+  await A.p.fill('#pp_min', '110'); await A.p.fill('#pp_max', '140'); await A.p.selectOption('#pp_foto', 'req');
+  await A.p.locator('#sheet').getByRole('button', { name: /Aplicar cambios/ }).click();
+  await A.p.getByRole('button', { name: /Agregar parámetro/ }).click();
+  await A.p.fill('#pp_l', 'Estado del aislamiento'); await A.p.selectOption('#pp_t', 'opc');
+  await A.p.fill('#pp_op', 'Bueno, Regular, Malo'); await A.p.fill('#pp_ok', 'bueno');
+  await A.p.locator('#pp_req').uncheck();
+  await shot(A.p, '07b-parametro.png');
+  await A.p.locator('#sheet').getByRole('button', { name: /Agregar parámetro/ }).click();
+  await A.p.waitForSelector('text=Lista de opciones · aceptable: Bueno · si no: observación');
+  await shot(A.p, '07c-plantilla.png');
+  await A.p.getByRole('button', { name: /Guardar plantilla/ }).click();
+  await toastHas(A.p, 'versión 2');
+  assert.equal(await A.p.evaluate(() => TIPOS.split.params.find((x) => x.k === 'psi_succion').max), 140);
+  paso('el administrador ajusta la plantilla Split a su criterio (110–140 psi con foto obligatoria, nuevo parámetro de opciones): versión 2');
+
   // ---------- técnico ----------
   const T = await telefono('tecnico');
   await shot(T.p, '01-login.png');
@@ -132,10 +152,18 @@ try {
   await T.p.getByRole('button', { name: /Registrar servicio/ }).click();
   await T.p.getByText('Marcar todo').click();
   await T.p.getByRole('button', { name: 'Siguiente' }).click();
-  const meds = T.p.locator('.med input');
+  const meds = T.p.locator('.par input[inputmode=decimal]');
   for (const [i, v] of ['125', '9,8', '220', '24.5', '12.8'].entries()) await meds.nth(i).fill(v);
-  await T.p.waitForSelector('text=ΔT aire: 11.7 °C');
-  await shot(T.p, '10-mediciones.png');
+  await T.p.waitForFunction(() => document.querySelector('#pv_dt_aire').textContent === '11.7');
+  await T.p.locator('#par_filtros').getByRole('button', { name: 'Regular' }).click();
+  await T.p.locator('#par_estado_del_aislamiento').getByRole('button', { name: 'Malo' }).click();
+  await T.p.waitForSelector('#ps_estado_del_aislamiento >> text=Observación');
+  await T.p.waitForSelector('#ps_psi_succion >> text=Cumple');
+  await T.p.getByRole('button', { name: 'Siguiente' }).click();
+  await toastHas(T.p, 'Falta la foto de «Presión de succión»');
+  await T.p.setInputFiles('#par_psi_succion label.pfadd >> nth=1 >> input', path.join(ROOT, 'tests/fixtures/foto.jpg'));
+  await T.p.waitForSelector('#par_psi_succion .pf img');
+  await shot(T.p, '10-parametros.png');
   await T.p.getByRole('button', { name: 'Siguiente' }).click();
   await T.p.setInputFiles('label.foto.add >> nth=0 >> input', path.join(ROOT, 'tests/fixtures/foto.jpg'));
   await T.p.waitForSelector('.foto img');
@@ -143,6 +171,7 @@ try {
   await T.p.waitForFunction(() => document.querySelectorAll('.foto img').length === 2);
   await shot(T.p, '11-fotos.png');
   await T.p.getByRole('button', { name: 'Siguiente' }).click();
+  await T.p.waitForSelector('text=Estado del aislamiento (Malo)');
   const bb = await T.p.locator('#firma').boundingBox();
   await T.p.mouse.move(bb.x + 30, bb.y + 90); await T.p.mouse.down();
   for (let i = 0; i < 25; i++) await T.p.mouse.move(bb.x + 30 + i * 10, bb.y + 90 + Math.sin(i / 3) * 40);
@@ -152,15 +181,23 @@ try {
   const num = await T.p.evaluate(() => DB.servicios[0].numero);
   assert.equal(num, 1);
   await T.p.waitForSelector('.hdr h2:has-text("INF-0001")');
-  await T.p.waitForFunction(() => [...document.querySelectorAll('.rep .ph img')].every((i) => i.naturalWidth > 0));
+  await T.p.waitForFunction(() => { const i = [...document.querySelectorAll('.rep .ph img')]; return i.length === 3 && i.every((x) => x.naturalWidth > 0); });
+  const ev = await T.p.evaluate(() => DB.servicios[0].evaluacion);
+  assert.equal(ev.psi_succion, 'ok'); assert.equal(ev.dt_aire, 'ok'); assert.equal(ev.estado_del_aislamiento, 'obs'); assert.equal(ev.amperaje, 'na');
+  await T.p.waitForSelector('.rep .evres:has-text("1 observación")');
+  await T.p.waitForSelector('.rep td:has-text("110 – 140 psi")');
+  await T.p.waitForSelector('.rep figcaption:has-text("Presión de succión: 125 psi")');
   await shot(T.p, '12-informe.png');
-  paso('el técnico registra el servicio con 2 fotos y firma; se sincroniza como INF-0001');
+  await T.p.locator('.rep h4:has-text("criterio")').scrollIntoViewIfNeeded();
+  await shot(T.p, '12b-informe-parametros.png');
+  paso('el técnico mide con la plantilla v2: semáforo por parámetro, foto obligatoria exigida, ΔT calculado; el informe muestra criterio, resultado y la foto de cada parámetro (INF-0001)');
 
   await T.ctx.setOffline(true);
   await T.p.evaluate(() => window.dispatchEvent(new Event('offline')));
   const eq2 = await T.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'BP-01').id);
   await T.p.evaluate((id) => { S.stack = [{ n: 'equipos' }, { n: 'equipo', a: id }]; render('push'); }, eq2);
   await T.p.getByRole('button', { name: /Registrar servicio/ }).click();
+  await T.p.getByRole('button', { name: 'Correctivo' }).click();
   await T.p.getByText('Marcar todo').click();
   for (let i = 0; i < 3; i++) await T.p.getByRole('button', { name: 'Siguiente' }).click();
   await T.p.getByRole('button', { name: 'Con falla' }).click();
@@ -191,7 +228,7 @@ try {
   await shot(C.p, '14-cliente.png');
   await C.p.evaluate(() => tab('c_informes'));
   await C.p.getByText('INF-0001').click();
-  await C.p.waitForFunction(() => { const i = [...document.querySelectorAll('.rep .ph img')]; return i.length === 2 && i.every((x) => x.naturalWidth > 0); }, null, { timeout: 15000 });
+  await C.p.waitForFunction(() => { const i = [...document.querySelectorAll('.rep .ph img')]; return i.length === 3 && i.every((x) => x.naturalWidth > 0); }, null, { timeout: 15000 });
   await C.p.waitForSelector('.rep .sign img');
   await shot(C.p, '15-cliente-informe.png');
   paso('el cliente entra con su usuario: ve solo sus 2 equipos y el informe con fotos y firma');
@@ -343,7 +380,18 @@ try {
   await D.goto(BASE);
   await D.locator('.rolecard').first().click(); // sin servidor configurado: solo demostración
   await D.waitForSelector('text=Mi agenda');
-  paso('el modo demostración sigue disponible sin cuenta');
+  await D.evaluate(() => { S.stack = [{ n: 'equipos' }]; startSrv('d5'); });
+  await D.getByRole('button', { name: 'Siguiente' }).click();
+  const dm = D.locator('.par input[inputmode=decimal]');
+  for (const [i, v] of ['45', '160', '180', '380', '12', '6.5'].entries()) await dm.nth(i).fill(v);
+  await D.locator('#par_alarmas').getByRole('button', { name: 'Sí' }).click();
+  await D.waitForSelector('#ps_alarmas >> text=Falla');
+  await D.getByRole('button', { name: 'Siguiente' }).click();
+  await D.getByRole('button', { name: 'Siguiente' }).click();
+  await D.waitForSelector('text=Fuera de lo aceptable');
+  assert.ok(await D.getByRole('button', { name: 'Operativo' }).isDisabled(), 'no se puede dejar operativo');
+  await shot(D, '23-falla-por-criterio.png');
+  paso('el modo demostración sigue disponible; un parámetro de falla fuera de lo aceptable obliga a dejar el equipo «con falla»');
 
   assert.deepEqual(errores, [], 'sin errores de JavaScript');
   console.log('\nTodas las pruebas de la app pasaron. Capturas en tests/capturas/');

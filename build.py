@@ -14,6 +14,7 @@ parts = {
     "/*CSS*/": (src / "styles.css").read_text(encoding="utf-8"),
     "/*QRLIB*/": (src / "lib/qrcode.js").read_text(encoding="utf-8"),
     "/*SUPABASE*/": (root / "node_modules/@supabase/supabase-js/dist/umd/supabase.js").read_text(encoding="utf-8"),
+    "/*PLANTILLAS*/": json.dumps(json.loads((src / "plantillas-base.json").read_text(encoding="utf-8")), ensure_ascii=False),
     "/*CONFIG*/": json.dumps({"supabaseUrl": cfg.get("supabaseUrl", ""), "supabaseAnonKey": cfg.get("supabaseAnonKey", "")}),
     "/*APPJS*/": (src / "app.js").read_text(encoding="utf-8"),
 }
