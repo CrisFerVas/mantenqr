@@ -15,11 +15,28 @@ async function usuario(nombre) {
   assert.ok(data.session, 'sesión tras registrarse');
   return { c, id: data.user.id };
 }
+// Cuentas creadas por el administrador con la función «usuarios» (usuario + contraseña, sin correo)
+async function crearCuenta(quien, body) {
+  const { data, error } = await quien.c.functions.invoke('usuarios', { body: { accion: 'crear', password: 'clave-temporal-1', ...body } });
+  if (error) { const m = await error.context?.json?.().catch(() => null); throw Object.assign(new Error(m?.error || error.message), { status: error.context?.status }); }
+  return data;
+}
+async function entrar(usuario, slug, password = 'clave-temporal-1') {
+  const c = nuevo();
+  const { data, error } = await c.auth.signInWithPassword({ email: `${usuario}@${slug}.mantenqr.invalid`, password });
+  if (error) throw error;
+  return { c, id: data.user.id, meta: data.user.user_metadata };
+}
+const rechaza = async (p, msg) => { try { await p; } catch (e) { return e; } throw new Error('debía rechazarse: ' + msg); };
 const ok = (r, msg) => { if (r.error) throw new Error(`${msg}: ${r.error.message}`); return r.data; };
 let n = 0; const paso = (t) => console.log(`✓ ${++n}. ${t}`);
 
 const admin = await usuario('admin');
-const emp = ok(await admin.c.rpc('crear_empresa', { p_nombre: 'Frío Prueba SAC', p_ruc: '20123456789', p_nombre_admin: 'Ana Admin' }), 'crear empresa');
+const slug = 'frio-' + rnd;
+assert.equal(ok(await admin.c.rpc('slug_disponible', { p_slug: slug }), 'slug'), true);
+assert.ok((await admin.c.rpc('crear_empresa', { p_nombre: 'X', p_ruc: '', p_nombre_admin: 'Ana', p_slug: 'Mal Slug' })).error, 'identificador inválido');
+const emp = ok(await admin.c.rpc('crear_empresa', { p_nombre: 'Frío Prueba SAC', p_ruc: '20123456789', p_nombre_admin: 'Ana Admin', p_slug: slug }), 'crear empresa');
+assert.ok((await admin.c.rpc('crear_empresa', { p_nombre: 'Otra', p_ruc: '', p_nombre_admin: 'Ana', p_slug: 'otra-' + rnd })).error, 'una empresa por cuenta');
 paso('el administrador crea su empresa');
 
 const cli = ok(await admin.c.from('clientes').insert({ empresa_id: emp, nombre: 'Clínica A' }).select().single(), 'cliente');
@@ -29,11 +46,17 @@ const eq2 = ok(await admin.c.from('equipos').insert({ empresa_id: emp, cliente_i
 assert.equal(eq1.codigo, 'EQ-0001'); assert.equal(eq2.codigo, 'EQ-0002');
 paso('crea clientes y equipos con código automático EQ-0001, EQ-0002');
 
-const codigo = ok(await admin.c.rpc('codigo_tecnicos', { emp }), 'código');
-const tec = await usuario('tecnico');
-assert.ok((await tec.c.rpc('codigo_tecnicos', { emp })).error, 'sin ser admin no ve el código');
-ok(await tec.c.rpc('unirse_como_tecnico', { p_codigo: codigo.toLowerCase(), p_nombre: 'Luis Técnico' }), 'unirse');
-paso('el técnico se une con el código de la empresa');
+const creado = await crearCuenta(admin, { empresa_id: emp, nombre: 'Luis Técnico', usuario: 'Luis.Ramirez', rol: 'tecnico' });
+assert.equal(creado.usuario, 'luis.ramirez');
+const tec = await entrar('luis.ramirez', slug);
+assert.equal(tec.meta.debe_cambiar, true, 'debe cambiar la contraseña al entrar');
+assert.equal((await rechaza(crearCuenta(admin, { empresa_id: emp, nombre: 'Otro Luis', usuario: 'luis.ramirez', rol: 'tecnico' }), 'repetido')).status, 409);
+assert.equal((await rechaza(crearCuenta(tec, { empresa_id: emp, nombre: 'Intruso', usuario: 'intruso', rol: 'admin' }), 'técnico crea')).status, 403);
+await rechaza(crearCuenta(admin, { empresa_id: emp, nombre: 'X', usuario: 'a b', rol: 'tecnico' }), 'usuario inválido');
+await rechaza(crearCuenta(admin, { empresa_id: emp, nombre: 'X', usuario: 'corto', rol: 'tecnico', password: '123' }), 'clave corta');
+await rechaza(entrar('luis.ramirez', 'otra-empresa'), 'otra empresa no sirve');
+assert.ok((await tec.c.rpc('crear_empresa', { p_nombre: 'Mía', p_ruc: '', p_nombre_admin: 'Luis', p_slug: 'mia-' + rnd })).error, 'un técnico no crea empresas');
+paso('el administrador crea la cuenta del técnico (usuario, sin correo); el técnico entra con empresa + usuario y debe cambiar su contraseña');
 
 ok(await admin.c.from('visitas').insert({ empresa_id: emp, equipo_id: eq1.id, tecnico_id: tec.id, fecha: new Date().toISOString().slice(0, 10), hora: '09:00' }), 'visita');
 const r = await tec.c.from('equipos').insert({ empresa_id: emp, cliente_id: cli.id, tipo: 'split' });
@@ -55,14 +78,13 @@ const vis = ok(await tec.c.from('visitas').select().eq('equipo_id', eq1.id), 'vi
 assert.equal(vis[0].estado, 'hecho');
 paso('el técnico sube foto y servicio: número 1, equipo y visita actualizados, reintento sin duplicar');
 
-const cu = await usuario('cliente');
-ok(await cu.c.rpc('unirse_como_cliente', { p_codigo: cli.codigo_portal, p_nombre: 'Rosa Cliente' }), 'cliente');
+await crearCuenta(admin, { empresa_id: emp, nombre: 'Rosa Cliente', usuario: 'rosa', rol: 'cliente', cliente_id: cli.id });
+const cu = await entrar('rosa', slug);
 const eqC = ok(await cu.c.from('equipos').select(), 'eq cliente');
 assert.deepEqual(eqC.map((e) => e.codigo), ['EQ-0001']);
 const srvC = ok(await cu.c.from('servicios').select(), 'srv cliente');
 assert.equal(srvC.length, 1);
 ok(await cu.c.storage.from('evidencias').createSignedUrl(`${emp}/${srvId}/1.jpg`, 60), 'foto cliente');
-assert.ok((await cu.c.from('empresas').select('codigo_tecnicos')).error, 'cliente no ve el código de técnicos');
 const empC = ok(await cu.c.from('empresas').select('id,nombre'), 'empresa del cliente');
 assert.equal(empC[0].nombre, 'Frío Prueba SAC');
 assert.ok((await tec.c.from('miembros').update({ user_id: cu.id }).eq('user_id', tec.id)).error, 'nadie cambia user_id');
@@ -72,7 +94,10 @@ assert.ok((await cu.c.from('servicios').insert({ ...s, id: crypto.randomUUID() }
 paso('el cliente ve solo su equipo, su informe y su foto; no ve técnicos ni puede registrar');
 
 const otro = await usuario('otro');
-const emp2 = ok(await otro.c.rpc('crear_empresa', { p_nombre: 'Otra SAC', p_ruc: '', p_nombre_admin: 'Otro' }), 'emp2');
+const emp2 = ok(await otro.c.rpc('crear_empresa', { p_nombre: 'Otra SAC', p_ruc: '', p_nombre_admin: 'Otro', p_slug: 'otra-' + rnd }), 'emp2');
+await rechaza(crearCuenta(otro, { empresa_id: emp, nombre: 'Espía', usuario: 'espia', rol: 'admin' }), 'admin ajeno crea cuentas');
+await rechaza(crearCuenta(otro, { empresa_id: emp2, nombre: 'X', usuario: 'xcli', rol: 'cliente', cliente_id: cli.id }), 'cliente ajeno');
+await rechaza(otro.c.functions.invoke('usuarios', { body: { accion: 'clave', empresa_id: emp2, user_id: tec.id, password: 'nueva-clave-99' } }).then((r) => { if (r.error) throw r.error; }), 'cambia clave ajena');
 for (const t of ['empresas', 'clientes', 'equipos', 'servicios', 'visitas', 'miembros']) {
   const d = ok(await otro.c.from(t).select(t === 'empresas' ? 'id' : '*'), t);
   assert.ok(d.every((x) => (x.empresa_id ?? x.id) === emp2), `otra empresa no ve ${t} ajenos`);
@@ -152,12 +177,37 @@ assert.ok(ed.error || ed.data.length === 0, 'nadie edita un informe');
 const bo = await admin.c.from('servicios').delete().eq('id', sid2).select();
 assert.ok(bo.error || bo.data.length === 0, 'nadie borra un informe');
 assert.ok(ok(await admin.c.from('servicios').select('id').eq('id', sid2), 'sigue').length === 1);
-const tec2 = await usuario('tecnico2');
-ok(await tec2.c.rpc('unirse_como_tecnico', { p_codigo: codigo, p_nombre: 'Pedro Baja' }), 'tec2');
+await crearCuenta(admin, { empresa_id: emp, nombre: 'Pedro Baja', usuario: 'pedro', rol: 'tecnico' });
+const tec2 = await entrar('pedro', slug);
 ok(await admin.c.from('miembros').update({ activo: false }).eq('empresa_id', emp).eq('user_id', tec2.id), 'desactivar');
 assert.ok((await admin.c.from('visitas').insert({ empresa_id: emp, equipo_id: eq2.id, tecnico_id: tec2.id, fecha: hoyS })).error, 'sin visitas a técnicos desactivados');
 assert.ok((await tec2.c.from('servicios').insert({ id: crypto.randomUUID(), empresa_id: emp, equipo_id: eq2.id, tecnico_id: tec2.id })).error, 'el técnico desactivado no registra');
 paso('auditoría: un correctivo no aplaza el preventivo; autor, hora, tipo, fecha y firma validados por el servidor; informes inmutables; técnicos desactivados sin acceso');
+
+// supervisor, restablecer contraseña, límite de usuarios, último administrador
+await crearCuenta(admin, { empresa_id: emp, nombre: 'Sara Supervisora', usuario: 'sara', rol: 'supervisor' });
+const sup = await entrar('sara', slug);
+ok(await sup.c.from('clientes').insert({ empresa_id: emp, nombre: 'Cliente del supervisor' }), 'supervisor crea clientes');
+ok(await sup.c.from('visitas').insert({ empresa_id: emp, equipo_id: eq2.id, tecnico_id: tec.id, fecha: hoyS }), 'supervisor programa');
+assert.equal((await rechaza(crearCuenta(sup, { empresa_id: emp, nombre: 'X', usuario: 'xsup', rol: 'tecnico' }), 'supervisor crea usuarios')).status, 403);
+const upd = await sup.c.from('miembros').update({ rol: 'admin' }).eq('user_id', sup.id).select();
+assert.ok(upd.error || upd.data.length === 0, 'supervisor no se sube a admin');
+assert.ok((await sup.c.rpc('guardar_prefijos', { emp, p: {} })).error, 'supervisor no cambia la codificación');
+ok(await admin.c.functions.invoke('usuarios', { body: { accion: 'clave', empresa_id: emp, user_id: tec.id, password: 'nueva-clave-99' } }), 'restablecer');
+const tecN = await entrar('luis.ramirez', slug, 'nueva-clave-99');
+assert.equal(tecN.meta.debe_cambiar, true);
+ok(await tecN.c.auth.updateUser({ password: 'mi-clave-propia', data: { debe_cambiar: false } }), 'cambia su clave');
+assert.equal((await entrar('luis.ramirez', slug, 'mi-clave-propia')).meta.debe_cambiar, false);
+await rechaza(admin.c.functions.invoke('usuarios', { body: { accion: 'clave', empresa_id: emp, user_id: admin.id, password: 'nueva-clave-99' } }).then((r) => { if (r.error) throw r.error; }), 'la cuenta con correo no se cambia aquí');
+assert.ok((await admin.c.from('miembros').update({ rol: 'tecnico' }).eq('user_id', admin.id).eq('empresa_id', emp)).error, 'no quedarse sin administrador');
+const { execSync: sh } = await import('node:child_process');
+const activos = ok(await admin.c.from('miembros').select('user_id').eq('empresa_id', emp).eq('activo', true), 'activos').length;
+sh(`npx supabase db query "update empresas set max_usuarios = ${activos} where id = '${emp}'"`, { stdio: 'ignore' });
+const lleno = await rechaza(crearCuenta(admin, { empresa_id: emp, nombre: 'Uno Más', usuario: 'unomas', rol: 'tecnico' }), 'límite');
+assert.match(lleno.message, /hasta \d+ usuarios/);
+await rechaza(entrar('unomas', slug), 'no quedó la cuenta a medias');
+assert.ok((await admin.c.from('miembros').update({ activo: true }).eq('user_id', tec2.id).eq('empresa_id', emp)).error, 'reactivar respeta el límite');
+paso('supervisor gestiona la operación pero no usuarios ni configuración; contraseñas restablecidas por el admin; límite de usuarios por plan; siempre queda un administrador');
 
 const anon = nuevo();
 assert.equal((await anon.from('equipos').select()).data?.length ?? 0, 0);

@@ -258,3 +258,8 @@ textarea.input{min-height:80px;resize:vertical}
 .kpi.ind.warn{border-left-color:var(--warn)} .kpi.ind.warn .sem{background:var(--warn)} .kpi.ind.warn .n{color:var(--warn)}
 .kpi.ind.bad{border-left-color:var(--bad)} .kpi.ind.bad .sem{background:var(--bad)} .kpi.ind.bad .n{color:var(--bad)}
 .chip.chipbad.on{background:var(--bad);border-color:var(--bad);color:#fff}
+
+/* tipo de usuario */
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:#fff;box-shadow:var(--sh);margin-bottom:8px;cursor:pointer;font-weight:400}
+.radio input{margin-top:3px;accent-color:var(--teal)} .radio small{color:var(--muted)}
+.radio:has(input:checked){outline:2px solid var(--teal)}

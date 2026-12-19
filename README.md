@@ -9,14 +9,20 @@ registra mediciones y fotos, el cliente firma y el informe queda disponible al i
 ## Qué hace
 | Rol | Funciones |
 | --- | --- |
-| **Administrador** | Crea la empresa; clientes con código de acceso al portal; equipos (uno a uno o **importados desde Excel**); etiquetas QR en hoja A4; agenda de preventivos y visitas asignadas a técnicos; panel con **indicadores con semáforo** (disponibilidad, preventivo al día, índice de correctivo, reparaciones con retraso); **reparaciones externas** con taller, fecha estimada de retorno, costo e **inspección al recibir** (apto / no apto); **códigos por familia** (SPL-0001, CHL-0001…) con recodificación de los existentes; exportar informes a Excel; invitar técnicos con un código. |
+| **Administrador** | Todo lo del supervisor, más: **crea las cuentas** de su equipo y de sus clientes (usuario y contraseña temporal, sin correo), restablece contraseñas, quita accesos; datos de la empresa; codificación de equipos. |
+| **Supervisor** | Clientes; equipos (uno a uno o **importados desde Excel**); etiquetas QR en hoja A4; agenda de preventivos y visitas asignadas a técnicos; panel con **indicadores con semáforo** (disponibilidad, preventivo al día, índice de correctivo, reparaciones con retraso); **reparaciones externas** con taller, fecha estimada de retorno, costo e **inspección al recibir** (apto / no apto); exportar informes a Excel. |
 | **Técnico** | Agenda del día; escanear QR (cámara de la app o la del teléfono); checklist por tipo de equipo, mediciones con ΔT automático, fotos con fecha y hora, firma del cliente; indica si el equipo queda operativo o con falla; **funciona sin señal** y envía solo al reconectar. |
 | **Cliente** | Ve solo sus equipos, su estado de mantenimiento (y si están en un taller externo) e informes con fotos y firma (solo lectura). |
+
+**Acceso:** el dueño registra la empresa con su correo y elige un identificador (p. ej. `climaserv`). Todos los demás entran con
+**empresa + usuario + contraseña** que les crea el administrador; al primer ingreso crean su propia contraseña. No hay códigos de invitación.
+Las cuentas se crean con la función del servidor `supabase/functions/usuarios`.
 
 ## Estructura
 - `src/shell.html`, `src/styles.css`, `src/app.js`: código de la app. `src/sw.js`: funcionamiento sin conexión.
 - `build.py`: genera `index.html` (un solo archivo), `sw.js` y `vendor/` (lector de Excel). Lee `config.json`.
 - `supabase/migrations/`: base de datos, permisos por empresa y rol (RLS) y almacenamiento privado de fotos.
+- `supabase/functions/usuarios/`: función del servidor que crea cuentas y restablece contraseñas (usa la clave secreta, que nunca va en el teléfono).
 - `tests/rls.test.mjs`: pruebas de permisos. `tests/e2e.test.mjs`: recorrido completo en un teléfono simulado.
 - `src/maqueta-v1.html`: la primera maqueta (solo referencia).
 
@@ -41,6 +47,7 @@ Cómo se enlazan los procesos. La base de datos las hace cumplir; la app las rep
 ```bash
 npm install
 npm run db:start        # Supabase local con Docker
+npx supabase functions serve   # función «usuarios» en local (necesaria para las pruebas)
 npm run lint            # análisis estático del código (ESLint)
 npm test                # lint + build + pruebas de permisos + pruebas de la app
 npx supabase db lint    # análisis de las funciones SQL

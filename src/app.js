@@ -74,6 +74,19 @@ const tipoOf = (e) => TIPOS[e && e.tipo] || TIPOS.split;
 const TIPOS_SERVICIO = ["Preventivo", "Correctivo", "Instalación", "Inspección"];
 // Solo estos tipos reinician el plazo del preventivo (igual que en el servidor: tg_servicio_despues)
 const REINICIA_PREVENTIVO = ["Preventivo", "Instalación"];
+const ROL = { admin: "Administrador", supervisor: "Supervisor", tecnico: "Técnico", cliente: "Cliente" };
+const ROL_DESC = { admin: "Todo, incluidos usuarios y datos de la empresa", supervisor: "Agenda, clientes, equipos, reparaciones e indicadores", tecnico: "Su agenda, escanear y registrar servicios" };
+// Cuentas sin correo: usuario@<empresa>.mantenqr.invalid (dominio reservado, nunca recibe correos)
+const DOMINIO_USUARIOS = "mantenqr.invalid";
+const USUARIO_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/; // igual que la función «usuarios»
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,29}$/;     // igual que empresas_slug_formato
+const emailDeUsuario = (usuario, empresa) => `${usuario}@${empresa}.${DOMINIO_USUARIOS}`;
+const esCuentaUsuario = (email) => String(email || "").endsWith("." + DOMINIO_USUARIOS);
+const sinTildes = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const TITULOS = ["ing", "sr", "sra", "srta", "dr", "dra", "lic", "arq", "tec", "don", "dona"];
+const sugerirUsuario = (nombre) => { const p = sinTildes(nombre).replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter((x) => x && !TITULOS.includes(x)); return p.length ? (p[0] + (p[1] ? "." + p[1] : "")).slice(0, 30) : ""; };
+const sugerirSlug = (nombre) => sinTildes(nombre).replace(/\b(s\.?a\.?c|s\.?a|e\.?i\.?r\.?l|s\.?r\.?l)\b\.?/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+function claveTemporal() { const a = "abcdefghjkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint8Array(8)); return "Mqr-" + [...r].map((x) => a[x % a.length]).join(""); }
 
 /* ================= configuración del servidor ================= */
 const CFG = (() => {
@@ -95,7 +108,7 @@ const idb = (() => {
 
 /* ================= estado ================= */
 const S = { mode: null, role: null, uid: null, email: "", nombre: "", empresaId: null, clienteId: null, stack: [], draft: null, filter: "", cli: "all", syncing: false, syncErr: "", loading: false, authTab: "login", pending: null, lastLoad: 0, srvFilter: "" };
-const emptyDB = () => ({ empresa: null, miembros: [], clientes: [], equipos: [], visitas: [], servicios: [], reparaciones: [], outbox: [] });
+const emptyDB = () => ({ empresa: null, miembros: [], cliUsers: [], clientes: [], equipos: [], visitas: [], servicios: [], reparaciones: [], outbox: [] });
 let DB = emptyDB();
 
 const eqById = (id) => DB.equipos.find((e) => e.id === id);
@@ -105,7 +118,10 @@ const allSrv = () => DB.outbox.map((s) => ({ ...s, _pending: true })).concat(DB.
 const srvById = (id) => allSrv().find((s) => s.id === id);
 const sortSrv = (a, b) => b.fecha.localeCompare(a.fecha) || (b.numero || 1e9) - (a.numero || 1e9);
 const srvOf = (eqId) => allSrv().filter((s) => s.equipo_id === eqId).sort(sortSrv);
-const isAdmin = () => S.role === "admin";
+// Gestiona la operación (clientes, equipos, agenda, reparaciones): administrador o supervisor
+const isAdmin = () => S.role === "admin" || S.role === "supervisor";
+// Configura la empresa (usuarios, datos, codificación): solo el administrador
+const esAdmin = () => S.role === "admin";
 const myEquipos = () => (S.role === "cliente" ? DB.equipos.filter((e) => S.mode === "cloud" || e.cliente_id === S.clienteId) : DB.equipos.filter((e) => e.activo !== false));
 
 function estado(e) {
@@ -164,20 +180,22 @@ function errMsg(e) {
 }
 
 /* ================= datos de demostración ================= */
-const DEMO_KEY = "mantenqr-demo-v3";
+const DEMO_KEY = "mantenqr-demo-v4";
 function seedDemo() {
   const T = today();
-  const empresa = { id: "demo", nombre: "ClimaServ Demo S.A.C.", ruc: "20000000000", telefono: "999 000 000", email: "contacto@climaserv-demo.pe", codigo_tecnicos: "DEMO01" };
+  const empresa = { id: "demo", nombre: "ClimaServ Demo S.A.C.", ruc: "20000000000", telefono: "999 000 000", email: "contacto@climaserv-demo.pe", slug: "climaserv", max_usuarios: null };
   const miembros = [
-    { user_id: "A1", nombre: "Carmen Salas", rol: "admin", activo: true },
-    { user_id: "T1", nombre: "Luis Ramírez", rol: "tecnico", activo: true },
-    { user_id: "T2", nombre: "Miguel Torres", rol: "tecnico", activo: true },
-    { user_id: "T3", nombre: "Ana Huamán", rol: "tecnico", activo: true },
+    { user_id: "A1", nombre: "Carmen Salas", rol: "admin", activo: true, usuario: null },
+    { user_id: "T1", nombre: "Luis Ramírez", rol: "tecnico", activo: true, usuario: "luis.ramirez" },
+    { user_id: "T2", nombre: "Miguel Torres", rol: "tecnico", activo: true, usuario: "miguel.torres" },
+    { user_id: "T3", nombre: "Ana Huamán", rol: "tecnico", activo: true, usuario: "ana.huaman" },
+    { user_id: "S1", nombre: "Jorge Díaz", rol: "supervisor", activo: true, usuario: "jorge.diaz" },
   ];
+  const cliUsers = [{ cliente_id: "c1", user_id: "CU1", nombre: "Ing. Rosa Quispe", usuario: "rosa.quispe" }];
   const clientes = [
-    { id: "c1", empresa_id: "demo", nombre: "Clínica Demo Miraflores", direccion: "Av. Ejemplo 123, Miraflores", contacto: "Ing. Rosa Quispe", telefono: "", email: "", ruc: "", codigo_portal: "CLINICA1" },
-    { id: "c2", empresa_id: "demo", nombre: "Banco Demo – Agencia San Isidro", direccion: "Calle Muestra 456, San Isidro", contacto: "Sr. Jorge Paredes", telefono: "", email: "", ruc: "", codigo_portal: "BANCO002" },
-    { id: "c3", empresa_id: "demo", nombre: "Centro Comercial Demo Surco", direccion: "Av. Prueba 789, Santiago de Surco", contacto: "Ing. Carla Medina", telefono: "", email: "", ruc: "", codigo_portal: "CCSURCO3" },
+    { id: "c1", empresa_id: "demo", nombre: "Clínica Demo Miraflores", direccion: "Av. Ejemplo 123, Miraflores", contacto: "Ing. Rosa Quispe", telefono: "", email: "", ruc: "" },
+    { id: "c2", empresa_id: "demo", nombre: "Banco Demo – Agencia San Isidro", direccion: "Calle Muestra 456, San Isidro", contacto: "Sr. Jorge Paredes", telefono: "", email: "", ruc: "" },
+    { id: "c3", empresa_id: "demo", nombre: "Centro Comercial Demo Surco", direccion: "Av. Prueba 789, Santiago de Surco", contacto: "Ing. Carla Medina", telefono: "", email: "", ruc: "" },
   ];
   const E = (n, tipo, marca, modelo, cap, ref, cli, ubi, freq, hace) => ({ id: "d" + n, empresa_id: "demo", codigo: "EQ-" + pad(n), tipo, marca, modelo, capacidad: cap, refrigerante: ref, cliente_id: cli, ubicacion: ubi, frecuencia_meses: freq, ultimo_servicio: iso(addDays(T, -hace)), activo: true, condicion: "operativo" });
   const equipos = [
@@ -210,7 +228,7 @@ function seedDemo() {
   ];
   equipos.find((e) => e.id === "d4").condicion = "reparacion";
   const visitas = [["d2", "08:30"], ["d10", "10:00"], ["d1", "11:30"], ["d7", "15:00"]].map(([eq, h], i) => ({ id: "v" + i, empresa_id: "demo", equipo_id: eq, tecnico_id: "T1", fecha: iso(T), hora: h, estado: "pendiente" }));
-  return { empresa, miembros, clientes, equipos, visitas, servicios, reparaciones, outbox: [], fecha: iso(T) };
+  return { empresa, miembros, cliUsers, clientes, equipos, visitas, servicios, reparaciones, outbox: [], fecha: iso(T) };
 }
 function loadDemo() {
   try { const d = JSON.parse(localStorage.getItem(DEMO_KEY)); if (d && d.fecha === iso(today())) return d; } catch (e) {}
@@ -236,7 +254,6 @@ async function save(table, row) {
   if (S.mode === "demo") {
     saved = { ...(exists ? DB[table].find((x) => x.id === row.id) : {}), ...row, id: row.id || "d" + uuid().slice(0, 8), empresa_id: "demo" };
     if (table === "equipos" && !saved.codigo) saved.codigo = nextCodigo(saved.tipo);
-    if (table === "clientes" && !saved.codigo_portal) saved.codigo_portal = uuid().replace(/-/g, "").slice(0, 8).toUpperCase();
   } else {
     needOnline();
     const r = { ...row };
@@ -363,13 +380,14 @@ async function loadCloud() {
   else { S.role = null; return false; }
   const since = iso(addDays(today(), -90));
   const q = [
-    sb.from("empresas").select("id,nombre,ruc,telefono,email,plan,prefijos"),
+    sb.from("empresas").select("id,nombre,ruc,telefono,email,plan,prefijos,slug,max_usuarios"),
     sb.from("clientes").select("*").order("nombre"),
     sb.from("equipos").select("*").order("codigo"),
     sb.from("servicios").select(SRV_COLS).order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(3000),
     S.role === "cliente" ? sb.rpc("reparaciones_portal") : sb.from("reparaciones").select("*").order("enviado", { ascending: false }).limit(2000),
   ];
-  if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
+  if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo,usuario").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
+  if (isAdmin()) q.push(sb.from("cliente_usuarios").select("cliente_id,user_id,nombre,usuario").order("nombre"));
   const r = await Promise.all(q);
   for (const x of r) if (x.error) throw x.error;
   if (S.role === "cliente") S.empresaId = (r[1].data.find((c) => c.id === S.clienteId) || {}).empresa_id;
@@ -378,13 +396,15 @@ async function loadCloud() {
   const firmas = new Map(DB.servicios.filter((s) => s.firma !== undefined).map((s) => [s.id, s.firma]));
   DB.servicios = r[3].data.map((s) => (firmas.has(s.id) ? { ...s, firma: firmas.get(s.id) } : s));
   DB.reparaciones = r[4].data;
-  DB.miembros = r[5] ? r[5].data : []; DB.visitas = r[6] ? r[6].data : [];
+  DB.miembros = r[5] ? r[5].data : []; DB.visitas = r[6] ? r[6].data : []; DB.cliUsers = r[7] ? r[7].data : [];
   S.lastLoad = Date.now();
   await persist();
   return true;
 }
 async function enterCloud(user) {
-  S.mode = "cloud"; S.uid = user.id; S.email = user.email; S.nombre = (user.user_metadata || {}).nombre || "";
+  const meta = user.user_metadata || {};
+  S.mode = "cloud"; S.uid = user.id; S.email = user.email; S.nombre = meta.nombre || "";
+  S.usuario = meta.usuario || null; S.mustChange = !!meta.debe_cambiar;
   DB = emptyDB();
   const cache = await idb.get("cache:" + user.id).catch(() => null);
   DB.outbox = (await idb.get("outbox:" + user.id).catch(() => null)) || [];
@@ -425,21 +445,31 @@ window.addEventListener("hashchange", () => { readHash(); if (S.role) openPendin
 
 /* ================= cuenta ================= */
 async function doLogin() {
-  const email = $("#l_email").value.trim(), password = $("#l_pass").value;
-  if (!email || !password) return toast("Escribe tu correo y contraseña");
+  let email, password = $("#l_pass").value;
+  if (S.authTab === "dueno") {
+    email = $("#l_email").value.trim();
+    if (!email || !password) return toast("Escribe tu correo y contraseña");
+  } else {
+    const emp = $("#l_emp").value.trim().toLowerCase(), usuario = $("#l_user").value.trim().toLowerCase();
+    if (!emp || !usuario || !password) return toast("Escribe la empresa, tu usuario y tu contraseña");
+    email = emailDeUsuario(usuario, emp);
+    try { localStorage.setItem("mantenqr.empresa", emp); } catch (e) {}
+  }
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) throw error;
+  if (error) { if (/invalid login credentials/i.test(error.message) && S.authTab !== "dueno") throw new Error("Empresa, usuario o contraseña incorrectos"); throw error; }
   await enterCloud(data.user);
 }
 async function doSignup() {
   const nombre = $("#l_nombre").value.trim(), email = $("#l_email").value.trim(), password = $("#l_pass").value;
   if (!nombre || !email || !password) return toast("Completa nombre, correo y contraseña");
+  if (password.length < 8) return toast("La contraseña debe tener al menos 8 caracteres");
   const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre }, emailRedirectTo: APP_URL } });
   if (error) throw error;
   if (!data.session) { openSheet(`<h3 style="margin:0 0 8px">Revisa tu correo</h3><p style="font-size:14px;line-height:1.6;margin:0 0 14px">Te enviamos un enlace a <b>${esc(email)}</b> para confirmar tu cuenta. Ábrelo desde este teléfono y luego entra con tu contraseña.</p><button class="btn pri" onclick="closeSheet()">Entendido</button>`); return; }
   await enterCloud(data.user);
 }
 async function doForgot() {
+  if (S.authTab !== "dueno") return openSheet(`<h3 style="margin:0 0 8px">¿Olvidaste tu contraseña?</h3><p style="font-size:14px;line-height:1.6;margin:0 0 14px">Pídele al administrador de tu empresa que te asigne una contraseña nueva desde <b>Más → Usuarios</b>. Al entrar te pedirá crear la tuya.</p><button class="btn pri" onclick="closeSheet()">Entendido</button>`);
   const email = $("#l_email").value.trim();
   if (!email) return toast("Escribe tu correo arriba y vuelve a tocar «¿Olvidaste tu contraseña?»");
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
@@ -448,10 +478,11 @@ async function doForgot() {
 }
 function askNewPassword() {
   openSheet(`<h3 style="margin:0 0 12px">Nueva contraseña</h3>
-    <div class="field"><input class="input" id="np" type="password" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>
+    <div class="field"><input class="input" id="np" type="password" placeholder="Mínimo 8 caracteres" autocomplete="new-password"></div>
     <button class="btn pri" onclick="busy(this,setNewPassword)">Guardar contraseña</button>`);
 }
 async function setNewPassword() {
+  if ($("#np").value.length < 8) return toast("La contraseña debe tener al menos 8 caracteres");
   const { error } = await sb.auth.updateUser({ password: $("#np").value });
   if (error) throw error;
   closeSheet(); toast("Contraseña actualizada");
@@ -465,25 +496,28 @@ async function logout() {
   render();
 }
 function enterDemo(role) {
-  S.mode = "demo"; DB = loadDemo(); S.role = role;
-  S.uid = role === "admin" ? "A1" : role === "tecnico" ? "T1" : null;
+  S.mode = "demo"; DB = loadDemo(); S.role = role; S.mustChange = false;
+  S.uid = { admin: "A1", supervisor: "S1", tecnico: "T1" }[role] || null;
   S.clienteId = role === "cliente" ? "c1" : null;
   S.empresaId = "demo"; S.nombre = role === "cliente" ? "Ing. Rosa Quispe" : (miembro(S.uid) || {}).nombre;
-  S.email = "demo@mantenqr.pe"; S.filter = ""; S.cli = "all";
+  S.email = "demo@mantenqr.pe"; S.usuario = (miembro(S.uid) || {}).usuario || (role === "cliente" ? "rosa.quispe" : null); S.filter = ""; S.cli = "all";
   closeSheet();
   startRole();
 }
 async function crearEmpresa() {
-  const n = $("#o_emp").value.trim(), ruc = $("#o_ruc").value.trim(), yo = $("#o_yo").value.trim();
+  const n = $("#o_emp").value.trim(), ruc = $("#o_ruc").value.trim(), yo = $("#o_yo").value.trim(), slug = $("#o_slug").value.trim().toLowerCase();
   if (!n || !yo) return toast("Escribe el nombre de la empresa y el tuyo");
-  const { error } = await sb.rpc("crear_empresa", { p_nombre: n, p_ruc: ruc, p_nombre_admin: yo }); if (error) throw error;
-  closeSheet(); await enterAfterJoin("¡Empresa creada! Empieza agregando tus clientes y equipos.");
+  if (!SLUG_RE.test(slug)) return toast("Identificador no válido: de 3 a 30 letras minúsculas, números o guiones");
+  const { error } = await sb.rpc("crear_empresa", { p_nombre: n, p_ruc: ruc, p_nombre_admin: yo, p_slug: slug }); if (error) throw error;
+  await enterAfterJoin("¡Empresa creada! Empieza agregando tus clientes y equipos.");
 }
-async function unirse(tipo) {
-  const c = $("#o_cod").value.trim(), yo = $("#o_yo").value.trim();
-  if (!c || !yo) return toast("Escribe el código y tu nombre");
-  const { error } = await sb.rpc(tipo === "tecnico" ? "unirse_como_tecnico" : "unirse_como_cliente", { p_codigo: c, p_nombre: yo }); if (error) throw error;
-  closeSheet(); await enterAfterJoin(tipo === "tecnico" ? "Listo: ya eres parte del equipo técnico" : "Listo: ya puedes ver tus equipos e informes");
+async function cambiarClaveInicial() {
+  const a = $("#cc1").value, b = $("#cc2").value;
+  if (a.length < 8) return toast("La contraseña debe tener al menos 8 caracteres");
+  if (a !== b) return toast("Las contraseñas no coinciden");
+  const { error } = await sb.auth.updateUser({ password: a, data: { debe_cambiar: false } });
+  if (error) throw error;
+  S.mustChange = false; startRole(); toast("Listo: ya tienes tu propia contraseña");
 }
 async function enterAfterJoin(msg) {
   const ok = await loadCloud();
@@ -491,9 +525,11 @@ async function enterAfterJoin(msg) {
 }
 
 /* ================= navegación ================= */
+const TABS_GESTION = [["panel", "Panel", "grid"], ["agenda", "Agenda", "cal"], ["escanear", "Escanear", "scan"], ["equipos", "Equipos", "box"], ["mas", "Más", "more"]];
 const TABS = {
+  supervisor: TABS_GESTION,
   tecnico: [["hoy", "Hoy", "home"], ["equipos", "Equipos", "box"], ["escanear", "Escanear", "scan"], ["historial", "Informes", "doc"], ["perfil", "Perfil", "user"]],
-  admin: [["panel", "Panel", "grid"], ["agenda", "Agenda", "cal"], ["escanear", "Escanear", "scan"], ["equipos", "Equipos", "box"], ["mas", "Más", "more"]],
+  admin: TABS_GESTION,
   cliente: [["c_equipos", "Mis equipos", "box"], ["c_informes", "Informes", "doc"], ["perfil", "Perfil", "user"]],
 };
 function go(n, a) { S.stack.push({ n, a }); render("push"); }
@@ -509,6 +545,7 @@ function render(anim) {
   const prevScroll = anim === null && $("#content") ? $("#content").scrollTop : 0;
   if (!S.mode) { app.innerHTML = Login(); return; }
   if (S.loading) { app.innerHTML = `<div class="splash"><div><span class="spin" style="width:28px;height:28px"></span>Cargando tus datos…</div></div>`; return; }
+  if (S.mustChange && S.mode === "cloud") { app.innerHTML = CambioClave(); return; }
   if (!S.role) { app.innerHTML = Onboarding(); return; }
   if (!S.stack.length) S.stack = [{ n: TABS[S.role][0][0] }];
   const cur = S.stack[S.stack.length - 1];
@@ -575,22 +612,38 @@ function Login() {
     <div style="font-size:13px;color:#9FB4C4;margin:0 0 10px 4px">Entrar como (demostración)</div>
     ${demoCards()}
     <div style="text-align:center;font-size:12px;color:#8AA2B5;margin-top:10px">Modo demostración · el servidor de cuentas aún no está configurado</div></div>`;
-  const signup = S.authTab === "signup";
+  const tab = S.authTab === "signup" || S.authTab === "dueno" ? S.authTab : "login";
+  let empGuardada = ""; try { empGuardada = localStorage.getItem("mantenqr.empresa") || ""; } catch (e) {}
+  const enter = `onkeydown="if(event.key==='Enter')$('#l_go').click()"`;
+  const form = tab === "login" ? `
+    <div class="field"><label>Empresa</label><input class="input" id="l_emp" value="${esc(empGuardada)}" autocapitalize="none" autocomplete="organization" spellcheck="false" placeholder="Ej.: climaserv"></div>
+    <div class="field"><label>Usuario</label><input class="input" id="l_user" autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="Ej.: luis.ramirez"></div>
+    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="current-password" ${enter}></div>
+    <button class="btn pri" id="l_go" onclick="busy(this,doLogin)">Entrar</button>
+    <button class="link" onclick="doForgot()">¿Olvidaste tu contraseña?</button>
+    <button class="link" onclick="S.authTab='dueno';render()">¿Eres el dueño? Entra con tu correo</button>`
+  : tab === "dueno" ? `
+    <div class="field"><label>Correo del dueño</label><input class="input" id="l_email" type="email" autocomplete="email" placeholder="tu@empresa.pe"></div>
+    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="current-password" ${enter}></div>
+    <button class="btn pri" id="l_go" onclick="busy(this,doLogin)">Entrar</button>
+    <button class="link" onclick="busy(this,doForgot)">¿Olvidaste tu contraseña?</button>
+    <button class="link" onclick="S.authTab='login';render()">Entrar con usuario de empresa</button>`
+  : `<p style="font-size:13px;margin:0 4px 12px">Para el dueño o gerente. Después tú crearás las cuentas de tu equipo y de tus clientes: ellos no necesitan correo.</p>
+    <div class="field"><label>Tu nombre</label><input class="input" id="l_nombre" autocomplete="name" placeholder="Nombre y apellido"></div>
+    <div class="field"><label>Correo</label><input class="input" id="l_email" type="email" autocomplete="email" placeholder="tu@empresa.pe"></div>
+    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres" ${enter}></div>
+    <button class="btn pri" id="l_go" onclick="busy(this,doSignup)">Continuar</button>`;
   return `<div class="login scroll enter-tab">
     <div class="brand"><i>${ic("qr", 26)}</i>MantenQR</div>
     <p>Mantenimiento con código QR: checklist, fotos, firma e informe para tu cliente.</p>
     ${installBanner()}
-    <div class="seg"><button class="${signup ? "" : "on"}" onclick="S.authTab='login';render()">Entrar</button><button class="${signup ? "on" : ""}" onclick="S.authTab='signup';render()">Crear cuenta</button></div>
-    ${signup ? `<div class="field"><label>Tu nombre</label><input class="input" id="l_nombre" autocomplete="name" placeholder="Nombre y apellido"></div>` : ""}
-    <div class="field"><label>Correo</label><input class="input" id="l_email" type="email" autocomplete="email" placeholder="tu@empresa.pe"></div>
-    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" placeholder="${signup ? "Mínimo 6 caracteres" : ""}" onkeydown="if(event.key==='Enter')$('#l_go').click()"></div>
-    <button class="btn pri" id="l_go" onclick="busy(this,${signup ? "doSignup" : "doLogin"})">${signup ? "Crear cuenta" : "Entrar"}</button>
-    ${signup ? "" : `<button class="link" onclick="busy(this,doForgot)">¿Olvidaste tu contraseña?</button>`}
+    <div class="seg"><button class="${tab === "signup" ? "" : "on"}" onclick="S.authTab='login';render()">Entrar</button><button class="${tab === "signup" ? "on" : ""}" onclick="S.authTab='signup';render()">Registrar mi empresa</button></div>
+    ${form}
     ${demo}
     <div style="text-align:center;font-size:11.5px;color:#7C95A8;margin-top:16px">v${esc(MANTENQR_VERSION)}</div></div>`;
 }
 function demoCards() {
-  return [["tecnico", "Técnico", "Agenda del día, checklist y firma", "scan"], ["admin", "Administrador", "Panel, agenda, clientes y equipos", "grid"], ["cliente", "Cliente", "Sus equipos e informes", "bldg"]]
+  return [["tecnico", "Técnico", "Agenda del día, checklist y firma", "scan"], ["supervisor", "Supervisor", "Agenda, equipos e indicadores", "cal"], ["admin", "Administrador", "Todo, incluidos los usuarios", "grid"], ["cliente", "Cliente", "Sus equipos e informes", "bldg"]]
     .map(([r, t, d, i]) => `<button class="rolecard" onclick="enterDemo('${r}')"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${t}</div><div class="t2">${d}</div></div>${ic("chev", 18)}</button>`).join("");
 }
 function demoSheet() {
@@ -598,23 +651,35 @@ function demoSheet() {
     <div style="background:var(--navy);padding:12px;border-radius:18px">${demoCards()}</div>`);
 }
 function Onboarding() {
+  if (esCuentaUsuario(S.email)) return `<div class="login scroll enter-tab">
+   <div class="brand"><i>${ic("qr", 26)}</i>Hola${S.nombre ? ", " + esc(S.nombre.split(" ")[0]) : ""}</div>
+   <p>Tu usuario no tiene acceso en este momento. Pídele al administrador de tu empresa que lo active.</p>
+   <button class="btn sec2" onclick="busy(this,async()=>{if(await loadCloud())startRole();else{render();toast('Aún sin acceso')}})">${ic("refresh")} Volver a intentar</button>
+   <button class="link" onclick="logout()">Cerrar sesión</button></div>`;
   return `<div class="login scroll enter-tab">
    <div class="brand"><i>${ic("qr", 26)}</i>Hola${S.nombre ? ", " + esc(S.nombre.split(" ")[0]) : ""}</div>
-   <p>Tu cuenta (${esc(S.email)}) está lista. ¿Cómo vas a usar MantenQR?</p>
-   <button class="rolecard" onclick="onbSheet('empresa')"><div class="ico">${ic("bldg")}</div><div class="grow"><div class="t1">Crear mi empresa</div><div class="t2" style="white-space:normal">Soy dueño o administrador de una empresa de mantenimiento</div></div>${ic("chev", 18)}</button>
-   <button class="rolecard" onclick="onbSheet('tecnico')"><div class="ico">${ic("scan")}</div><div class="grow"><div class="t1">Soy técnico</div><div class="t2" style="white-space:normal">Tengo el código de 6 letras que me dio mi empresa</div></div>${ic("chev", 18)}</button>
-   <button class="rolecard" onclick="onbSheet('cliente')"><div class="ico">${ic("doc")}</div><div class="grow"><div class="t1">Soy cliente</div><div class="t2" style="white-space:normal">Quiero ver los equipos e informes de mi local</div></div>${ic("chev", 18)}</button>
+   <p>Registra tu empresa. Luego crearás las cuentas de tus técnicos, supervisores y clientes.</p>
+   <div class="field"><label>Nombre de la empresa</label><input class="input" id="o_emp" placeholder="Ej.: Frío Técnico S.A.C." oninput="const s=$('#o_slug');if(!s.dataset.edit){s.value=sugerirSlug(this.value);slugFix(s)}"></div>
+   <div class="field"><label>Identificador para entrar</label><input class="input" id="o_slug" autocapitalize="none" spellcheck="false" maxlength="30" placeholder="ej.: frio-tecnico"
+     oninput="this.dataset.edit=1;slugFix(this)"></div>
+   <div class="t2" id="o_slughint" style="margin:-6px 4px 12px;white-space:normal;color:#9FB4C4"></div>
+   <div class="field"><label>RUC (opcional)</label><input class="input" id="o_ruc" inputmode="numeric" maxlength="11"></div>
+   <div class="field"><label>Tu nombre</label><input class="input" id="o_yo" value="${esc(S.nombre)}"></div>
+   <button class="btn pri" onclick="busy(this,crearEmpresa)">Crear empresa</button>
    <button class="link" onclick="logout()">Cerrar sesión</button></div>`;
 }
-function onbSheet(t) {
-  const yo = `<div class="field"><label>Tu nombre</label><input class="input" id="o_yo" value="${esc(S.nombre)}"></div>`;
-  if (t === "empresa") openSheet(`<h3 style="margin:0 0 12px">Crear mi empresa</h3>
-    <div class="field"><label>Nombre de la empresa</label><input class="input" id="o_emp" placeholder="Ej.: Frío Técnico S.A.C."></div>
-    <div class="field"><label>RUC (opcional)</label><input class="input" id="o_ruc" inputmode="numeric" maxlength="11"></div>${yo}
-    <button class="btn pri" onclick="busy(this,crearEmpresa)">Crear empresa</button>`);
-  else openSheet(`<h3 style="margin:0 0 12px">${t === "tecnico" ? "Unirme como técnico" : "Acceso de cliente"}</h3>
-    <div class="field"><label>${t === "tecnico" ? "Código de la empresa (6 caracteres)" : "Código de cliente (8 caracteres)"}</label><input class="input" id="o_cod" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"></div>${yo}
-    <button class="btn pri" onclick="busy(this,()=>unirse('${t}'))">Continuar</button>`);
+function slugFix(el) {
+  el.value = el.value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+  $("#o_slughint").textContent = el.value ? `Tu equipo entrará con la empresa «${el.value}».` : "";
+}
+function CambioClave() {
+  return `<div class="login scroll enter-tab">
+   <div class="brand"><i>${ic("key", 26)}</i>Crea tu contraseña</div>
+   <p>Hola${S.nombre ? " " + esc(S.nombre.split(" ")[0]) : ""}: entraste con una contraseña temporal. Crea una que solo tú conozcas.</p>
+   <div class="field"><label>Nueva contraseña</label><input class="input" id="cc1" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
+   <div class="field"><label>Repítela</label><input class="input" id="cc2" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')$('#cc_go').click()"></div>
+   <button class="btn pri" id="cc_go" onclick="busy(this,cambiarClaveInicial)">Guardar y entrar</button>
+   <button class="link" onclick="logout()">Cerrar sesión</button></div>`;
 }
 
 /* ================= pantallas ================= */
@@ -1049,11 +1114,11 @@ SCR.panel = () => {
   const weeks = [...Array(6)].map((_, i) => { const a = addDays(T, -7 * (5 - i) - 6), b = addDays(T, -7 * (5 - i)); return { l: fshort(b), n: srv.filter((s) => { const d = parseISO(s.fecha); return d >= a && d <= b; }).length }; });
   const mx = Math.max(1, ...weeks.map((w) => w.n));
   const urg = eqs.filter((e) => estado(e).k === "bad" || estado(e).k === "warn").sort((a, b) => estado(a).d - estado(b).d).slice(0, 8);
-  const hoy = iso(T), tecs = DB.miembros.filter((m) => m.activo);
+  const hoy = iso(T), tecs = DB.miembros.filter((m) => m.activo && m.rol === "tecnico");
   if (!eqs.length) return { t: "Panel", h: `
    <div class="hero"><div class="sm">${esc(DB.empresa ? DB.empresa.nombre : "")}</div><div class="big">Bienvenido a MantenQR</div><div class="sm">Configura tu empresa en 3 pasos</div></div>
    <div class="card list mt">
-    ${[["1. Registra tus clientes", "Los locales donde atiendes equipos", "bldg", "go('clientes')", DB.clientes.length], ["2. Carga los equipos", "Uno por uno o desde Excel", "box", "go('importar')", eqs.length], ["3. Invita a tus técnicos", "Comparte el código de tu empresa", "team", "go('tecnicos')", tecs.length > 1]]
+    ${[["1. Registra tus clientes", "Los locales donde atiendes equipos", "bldg", "go('clientes')", DB.clientes.length], ["2. Carga los equipos", "Uno por uno o desde Excel", "box", "go('importar')", eqs.length], ["3. Crea las cuentas de tu equipo", "Técnicos y supervisores, con usuario y contraseña", "team", "go('usuarios')", tecs.length > 0]]
       .map(([a, b, i, f, done]) => `<button class="item" onclick="${f}"><div class="ico" style="${done ? "background:var(--okbg);color:var(--ok)" : ""}">${ic(done ? "check" : i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}</div>` };
   return { t: "Panel", right: `<button class="iconbtn" onclick="busy(this,()=>refresh())" aria-label="Actualizar">${ic("refresh", 20)}</button>`, h: `
   <div class="hero"><div class="sm">${esc(DB.empresa ? DB.empresa.nombre : "")}</div><div class="big">${cumpl}% al día</div><div class="sm">de los equipos tienen su preventivo vigente</div></div>
@@ -1131,7 +1196,7 @@ function visitaForm(eqId, visitaId) {
   const tecs = DB.miembros.filter((m) => m.activo);
   const st = estado(e), def = v ? v.fecha : iso(st.prox > today() ? st.prox : today());
   openSheet(`<h3 style="margin:0 0 4px">${v ? "Reprogramar" : "Programar"} ${esc(e.codigo)}</h3><div class="t2" style="margin-bottom:12px">${esc(tipoOf(e).n)} ${esc(e.capacidad || "")} · ${esc(cliById(e.cliente_id).nombre)}</div>
-   <div class="field"><label>Técnico</label><select class="input" id="v_tec">${tecs.map((t) => `<option value="${t.user_id}" ${v && v.tecnico_id === t.user_id ? "selected" : ""}>${esc(t.nombre)}${t.rol === "admin" ? " (admin)" : ""}</option>`).join("")}</select></div>
+   <div class="field"><label>Técnico</label><select class="input" id="v_tec">${tecs.map((t) => `<option value="${t.user_id}" ${v && v.tecnico_id === t.user_id ? "selected" : ""}>${esc(t.nombre)}${t.rol !== "tecnico" ? ` (${ROL[t.rol].toLowerCase()})` : ""}</option>`).join("")}</select></div>
    <div class="btns"><div class="field" style="flex:1"><label>Fecha</label><input class="input" type="date" id="v_fecha" value="${def}"></div><div class="field" style="flex:1"><label>Hora</label><input class="input" type="time" id="v_hora" value="${esc(v ? v.hora : "09:00")}"></div></div>
    <button class="btn pri" onclick="busy(this,()=>saveVisita('${eqId}',${v ? `'${v.id}'` : "null"}))">${ic("check")} Guardar</button>`);
 }
@@ -1154,23 +1219,24 @@ async function delVisita(id) { await removeRow("visitas", id); closeSheet(); rer
 SCR.mas = () => ({ t: "Más", h: `
   <div class="card list">
    ${[["Clientes", `${DB.clientes.length} cliente${DB.clientes.length === 1 ? "" : "s"} · acceso al portal`, "bldg", "go('clientes')"],
-      ["Técnicos", `${DB.miembros.filter((m) => m.activo).length} persona(s) · código de invitación`, "team", "go('tecnicos')"],
+      ["Usuarios", `${DB.miembros.filter((m) => m.activo).length} activo(s) · cuentas de tu equipo`, "team", "go('usuarios')"],
       ["Importar equipos desde Excel", "Carga masiva con plantilla", "sheet", "go('importar')"],
       ["Imprimir etiquetas QR", "Hoja A4 lista para pegar", "print", "go('etiquetas')"],
       ["Exportar informes a Excel", "Todos los servicios registrados", "dl", "busy(this,exportar)"],
-      ["Datos de la empresa", "Nombre, RUC y teléfono del informe", "edit", "go('empresa')"],
-      ["Codificación de equipos", Object.keys((DB.empresa || {}).prefijos || {}).length ? "Por familia: " + Object.values(DB.empresa.prefijos).slice(0, 3).join(", ") + "…" : "Todos como EQ-0001 · activar por familia", "qr", "go('codificacion')"],
+      esAdmin() && ["Datos de la empresa", "Nombre, RUC y teléfono del informe", "edit", "go('empresa')"],
+      esAdmin() && ["Codificación de equipos", Object.keys((DB.empresa || {}).prefijos || {}).length ? "Por familia: " + Object.values(DB.empresa.prefijos).slice(0, 3).join(", ") + "…" : "Todos como EQ-0001 · activar por familia", "qr", "go('codificacion')"],
       ["Plantillas de checklist", `${Object.keys(TIPOS).length} tipos de equipo`, "check", "go('plantillas')"]]
-     .map(([a, b, i, f]) => `<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}
+     .filter(Boolean).map(([a, b, i, f]) => `<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}
   </div>
   <div class="card list mt">${installItem()}${cuentaItems()}</div>` });
+const cuentaTxt = () => (S.usuario ? `Usuario ${S.usuario} · empresa ${(DB.empresa || {}).slug || ""}` : S.email);
 function cuentaItems() {
   return S.mode === "demo"
     ? `<button class="item" onclick="logout()"><div class="ico">${ic("swap")}</div><div class="grow"><div class="t1">Cambiar de rol / salir de la demo</div><div class="t2">Ver como técnico, administrador o cliente</div></div></button>
        <button class="item" onclick="resetDemo()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("refresh")}</div><div class="grow"><div class="t1">Reiniciar datos de demo</div></div></button>`
     : `<button class="item" onclick="busy(this,()=>refresh())"><div class="ico">${ic("refresh")}</div><div class="grow"><div class="t1">Actualizar datos</div><div class="t2">Última carga: ${S.lastLoad ? new Date(S.lastLoad).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }) : "—"}</div></div></button>
        <button class="item" onclick="askNewPassword()"><div class="ico">${ic("key")}</div><div class="grow"><div class="t1">Cambiar contraseña</div></div></button>
-       <button class="item" onclick="logout()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("logout")}</div><div class="grow"><div class="t1">Cerrar sesión</div><div class="t2">${esc(S.email)}</div></div></button>`;
+       <button class="item" onclick="logout()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("logout")}</div><div class="grow"><div class="t1">Cerrar sesión</div><div class="t2">${esc(cuentaTxt())}</div></div></button>`;
 }
 function resetDemo() { localStorage.removeItem(DEMO_KEY); enterDemo(S.role); toast("Datos de demo reiniciados"); }
 
@@ -1184,16 +1250,13 @@ SCR.cliente = (id) => {
   return { t: c.nombre, right: `<button class="iconbtn" onclick="clienteForm('${id}')" aria-label="Editar">${ic("edit", 20)}</button>`, h: `
    <div class="card pad"><dl class="kv"><dt>RUC</dt><dd>${esc(c.ruc || "—")}</dd><dt>Dirección</dt><dd>${esc(c.direccion || "—")}</dd><dt>Contacto</dt><dd>${esc(c.contacto || "—")}</dd><dt>Teléfono</dt><dd>${esc(c.telefono || "—")}</dd><dt>Correo</dt><dd>${esc(c.email || "—")}</dd></dl></div>
    <div class="btns mt"><button class="btn sec2" onclick="S.cli='${id}';S.filter='';go('equipos')">${ic("box")} ${n} equipos</button><button class="btn sec2" onclick="S.cli='${id}';S.filter='';go('eqform')">${ic("plus")} Equipo</button></div>
-   <div class="sec">Portal del cliente</div>
-   <div class="card pad"><p style="font-size:13.5px;color:var(--muted);margin:0 0 4px">Con este código tu cliente crea su cuenta y ve sus equipos e informes (sin poder modificar nada):</p>
-    <div class="bigcode">${esc(c.codigo_portal)}</div>
-    <button class="btn pri" onclick="invitarCliente('${id}')">${ic("share")} Enviar invitación</button></div>
+   <div class="sec">Accesos al portal del cliente</div>
+   <p style="font-size:12.5px;color:var(--muted);margin:0 4px 8px">Ven sus equipos, su estado e informes, sin poder modificar nada.</p>
+   ${listOr(DB.cliUsers.filter((u) => u.cliente_id === id).map((u) => `<button class="item" ${esAdmin() ? `onclick="accesoSheet('${u.user_id}')"` : ""}><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px">${esc(iniciales(u.nombre))}</div>
+     <div class="grow"><div class="t1">${esc(u.nombre || "—")}</div><div class="t2">Usuario: ${esc(u.usuario || "—")}</div></div>${esAdmin() ? `<span class="chev">${ic("chev", 18)}</span>` : ""}</button>`), "Aún no tiene accesos")}
+   ${esAdmin() ? `<button class="btn pri mt" onclick="usuarioForm('cliente','${id}')">${ic("plus")} Crear acceso para el cliente</button>` : ""}
    <button class="btn danger mt2" onclick="busy(this,()=>delCliente('${id}'))">${ic("trash")} Eliminar cliente</button>` };
 };
-function invitarCliente(id) {
-  const c = DB.clientes.find((x) => x.id === id);
-  compartir("Acceso a MantenQR", `Hola${c.contacto ? " " + c.contacto : ""}: desde ahora puedes ver el estado y los informes de mantenimiento de tus equipos en MantenQR.\n1. Abre ${APP_URL}\n2. Crea tu cuenta con tu correo.\n3. Elige «Soy cliente» y escribe el código: ${c.codigo_portal}\n— ${DB.empresa ? DB.empresa.nombre : ""}`);
-}
 function clienteForm(id) {
   const c = id ? DB.clientes.find((x) => x.id === id) : {}; const v = (k) => esc(c[k] || "");
   openSheet(`<h3 style="margin:0 0 12px">${id ? "Editar cliente" : "Nuevo cliente"}</h3>
@@ -1221,37 +1284,101 @@ async function delCliente(id) {
   await removeRow("clientes", id); S.stack.pop(); render("pop"); toast("Cliente eliminado");
 }
 
-SCR.tecnicos = () => ({ t: "Técnicos", h: `
-  <div class="card pad"><p style="font-size:13.5px;color:var(--muted);margin:0 0 4px">Código para que tus técnicos se unan a <b>${esc(DB.empresa ? DB.empresa.nombre : "")}</b>:</p>
-   <div class="bigcode" id="codtec">${S.mode === "demo" ? esc(DB.empresa.codigo_tecnicos) : `<span class="spin" style="width:22px;height:22px;color:var(--muted)"></span>`}</div>
-   <div class="btns"><button class="btn pri" onclick="invitarTecnico()">${ic("share")} Invitar</button><button class="btn sec2" onclick="busy(this,nuevoCodigo)">${ic("refresh")} Nuevo código</button></div>
-   <p style="font-size:12px;color:var(--muted);margin:10px 2px 0">Genera un código nuevo si alguien que ya no trabaja contigo lo conoce. Los técnicos ya unidos no se ven afectados.</p></div>
-  <div class="sec">Equipo</div>
-  ${listOr(DB.miembros.map((m) => `<button class="item" onclick="miembroSheet('${m.user_id}')" ${m.user_id === S.uid ? "disabled" : ""}><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px;${m.activo ? "" : "opacity:.4"}">${esc(iniciales(m.nombre))}</div>
-   <div class="grow"><div class="t1" style="${m.activo ? "" : "opacity:.5"}">${esc(m.nombre)}${m.user_id === S.uid ? " (tú)" : ""}</div><div class="t2">${m.rol === "admin" ? "Administrador" : "Técnico"} · ${allSrv().filter((s) => s.tecnico_id === m.user_id).length} informes</div></div>
-   ${m.activo ? "" : `<span class="pill bad">Sin acceso</span>`}</button>`), "Sin miembros")}`,
-  after() { if (S.mode === "cloud") sb.rpc("codigo_tecnicos", { emp: S.empresaId }).then(({ data, error }) => { const el = $("#codtec"); if (el) el.textContent = error ? "—" : data; S.codTec = data; }); } });
-function invitarTecnico() {
-  const cod = S.mode === "demo" ? DB.empresa.codigo_tecnicos : S.codTec;
-  if (!cod) return toast("Espera a que cargue el código");
-  compartir("Únete a MantenQR", `Hola: para registrar tus servicios en MantenQR:\n1. Abre ${APP_URL} (puedes instalarla como app).\n2. Crea tu cuenta con tu correo.\n3. Elige «Soy técnico» y escribe el código: ${cod}\n— ${DB.empresa ? DB.empresa.nombre : ""}`);
+/* ----- usuarios: las cuentas las crea el administrador (sin correo) ----- */
+SCR.usuarios = () => {
+  const emp = DB.empresa || {}, activos = DB.miembros.filter((m) => m.activo).length;
+  const orden = { admin: 0, supervisor: 1, tecnico: 2 };
+  const lista = DB.miembros.slice().sort((a, b) => (b.activo - a.activo) || orden[a.rol] - orden[b.rol] || a.nombre.localeCompare(b.nombre));
+  return { t: "Usuarios", right: esAdmin() ? `<button class="iconbtn" onclick="usuarioForm()" aria-label="Nuevo usuario">${ic("plus", 22)}</button>` : "", h: `
+  <div class="card pad"><div class="t2" style="white-space:normal">Tu equipo entra en MantenQR con:</div>
+   <div class="row" style="justify-content:space-between;margin-top:6px"><div><div style="font-size:12px;color:var(--muted)">Empresa</div><b style="font-size:18px">${esc(emp.slug || "")}</b></div>
+   <div style="text-align:right"><div style="font-size:12px;color:var(--muted)">Usuarios activos</div><b style="font-size:18px">${activos}${emp.max_usuarios ? " de " + emp.max_usuarios : ""}</b></div></div>
+   ${emp.max_usuarios && activos >= emp.max_usuarios ? `<p style="font-size:12.5px;color:var(--bad);margin:8px 0 0">Llegaste al máximo de usuarios de tu plan. Desactiva uno o mejora tu plan.</p>` : ""}</div>
+  ${esAdmin() ? `<button class="btn pri mt" onclick="usuarioForm()">${ic("plus")} Nuevo usuario</button>` : ""}
+  <div class="sec">Equipo de trabajo</div>
+  ${listOr(lista.map((m) => `<button class="item" ${esAdmin() && m.user_id !== S.uid ? `onclick="miembroSheet('${m.user_id}')"` : ""}><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px;${m.activo ? "" : "opacity:.4"}">${esc(iniciales(m.nombre))}</div>
+   <div class="grow"><div class="t1" style="${m.activo ? "" : "opacity:.5"}">${esc(m.nombre)}${m.user_id === S.uid ? " (tú)" : ""}</div><div class="t2">${m.usuario ? "Usuario: " + esc(m.usuario) : "Entra con su correo (dueño)"}</div></div>
+   ${m.activo ? `<span class="pill ${m.rol === "admin" ? "info" : m.rol === "supervisor" ? "warn" : "ok"}">${ROL[m.rol]}</span>` : `<span class="pill bad">Sin acceso</span>`}</button>`), "Sin usuarios")}
+  <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">Los accesos de tus clientes se crean desde la ficha de cada cliente.</p>` };
+};
+function usuarioForm(rol, clienteId) {
+  const cli = rol === "cliente", c = cli ? DB.clientes.find((x) => x.id === clienteId) : null;
+  openSheet(`<h3 style="margin:0 0 4px">${cli ? "Acceso para " + esc(c.nombre) : "Nuevo usuario"}</h3><div class="t2" style="margin-bottom:12px;white-space:normal">Entrará con la empresa <b>${esc(DB.empresa.slug)}</b>, su usuario y la contraseña temporal.</div>
+   <div class="field"><label>Nombre y apellido</label><input class="input" id="u_nombre" value="${esc(cli ? c.contacto || "" : "")}" oninput="const u=$('#u_user');if(!u.dataset.edit)u.value=sugerirUsuario(this.value)"></div>
+   <div class="field"><label>Usuario</label><input class="input" id="u_user" value="${esc(cli ? sugerirUsuario(c.contacto || "") : "")}" autocapitalize="none" spellcheck="false" maxlength="30" placeholder="ej.: luis.ramirez" oninput="this.dataset.edit=1;this.value=this.value.toLowerCase().replace(/[^a-z0-9._-]/g,'')"></div>
+   ${cli ? "" : `<div class="field"><label>Tipo de usuario</label>${["tecnico", "supervisor", "admin"].map((r, i) => `<label class="radio"><input type="radio" name="u_rol" value="${r}" ${i === 0 ? "checked" : ""}><span><b>${ROL[r]}</b><br><small>${ROL_DESC[r]}</small></span></label>`).join("")}</div>`}
+   <div class="field"><label>Contraseña temporal</label><input class="input" id="u_pass" value="${claveTemporal()}" autocapitalize="none" spellcheck="false"></div>
+   <button class="btn pri" onclick="busy(this,()=>crearUsuario(${cli ? `'${clienteId}'` : "null"}))">${ic("check")} Crear usuario</button>`);
 }
-async function nuevoCodigo() {
-  if (!(await confirmar("¿Generar un código nuevo? El anterior dejará de funcionar para nuevas personas.", "Generar"))) return;
-  if (S.mode === "demo") { DB.empresa.codigo_tecnicos = uuid().slice(0, 6).toUpperCase(); saveDemo(); rerender(); return; }
-  const { data, error } = await sb.rpc("nuevo_codigo_tecnicos", { emp: S.empresaId }); if (error) throw error;
-  S.codTec = data; const el = $("#codtec"); if (el) el.textContent = data; toast("Código nuevo listo");
+async function crearUsuario(clienteId) {
+  const nombre = $("#u_nombre").value.trim(), usuario = $("#u_user").value.trim().toLowerCase(), password = $("#u_pass").value;
+  const rol = clienteId ? "cliente" : (document.querySelector("input[name=u_rol]:checked") || {}).value;
+  if (!nombre) return toast("Escribe el nombre");
+  if (!USUARIO_RE.test(usuario)) return toast("Usuario no válido: de 3 a 30 letras minúsculas, números, punto o guion");
+  if (password.length < 8) return toast("La contraseña temporal debe tener al menos 8 caracteres");
+  let user_id;
+  if (S.mode === "cloud") {
+    needOnline();
+    const data = await llamarUsuarios({ accion: "crear", empresa_id: S.empresaId, nombre, usuario, rol, cliente_id: clienteId, password });
+    user_id = data.user_id;
+  } else {
+    if (DB.miembros.some((m) => m.usuario === usuario) || DB.cliUsers.some((u) => u.usuario === usuario)) return toast(`El usuario «${usuario}» ya existe en tu empresa`);
+    user_id = "U" + uuid().slice(0, 8);
+  }
+  if (clienteId) DB.cliUsers.push({ cliente_id: clienteId, user_id, nombre, usuario });
+  else DB.miembros.push({ user_id, nombre, rol, activo: true, usuario });
+  await persist(); rerender();
+  credenciales(nombre, usuario, password, true);
+}
+// Llama a la función del servidor «usuarios» y traduce sus errores
+async function llamarUsuarios(body) {
+  const { data, error } = await sb.functions.invoke("usuarios", { body });
+  if (error) {
+    let m = null; try { m = await error.context.json(); } catch (e) {}
+    if (!m && /failed to send|fetch/i.test(error.message)) throw new Error("No se pudo contactar al servidor de usuarios. ¿Está instalada la función «usuarios»? (ver CONFIGURAR-SERVIDOR.md)");
+    throw new Error((m && m.error) || error.message);
+  }
+  return data;
+}
+function credenciales(nombre, usuario, password, nuevo) {
+  const txt = `Hola ${nombre.split(" ")[0]}: ${nuevo ? "este es tu acceso" : "tu contraseña fue restablecida"} a MantenQR de ${DB.empresa.nombre}.\n1. Abre ${APP_URL} (puedes instalarla como app).\n2. Empresa: ${DB.empresa.slug}\n   Usuario: ${usuario}\n   Contraseña temporal: ${password}\n3. Al entrar te pedirá crear tu propia contraseña.`;
+  S.cred = txt;
+  openSheet(`<h3 style="margin:0 0 4px">${nuevo ? "Usuario creado" : "Contraseña restablecida"}</h3><div class="t2" style="margin-bottom:12px;white-space:normal">Envíale estos datos a ${esc(nombre)}. La contraseña temporal no se vuelve a mostrar.</div>
+   <div class="card pad"><dl class="kv"><dt>Empresa</dt><dd><b>${esc(DB.empresa.slug)}</b></dd><dt>Usuario</dt><dd><b>${esc(usuario)}</b></dd><dt>Contraseña</dt><dd><b>${esc(password)}</b></dd></dl></div>
+   <button class="btn pri mt" onclick="compartir('Acceso a MantenQR', S.cred)">${ic("share")} Enviar por WhatsApp u otra app</button>
+   <button class="btn sec2 mt" onclick="closeSheet()">Listo</button>`);
 }
 function miembroSheet(uid) {
   const m = miembro(uid);
-  openSheet(`<h3 style="margin:0 0 12px">${esc(m.nombre)}</h3>
+  openSheet(`<h3 style="margin:0 0 4px">${esc(m.nombre)}</h3><div class="t2" style="margin-bottom:12px">${ROL[m.rol]} · ${m.usuario ? "usuario " + esc(m.usuario) : "entra con correo"}</div>
+   <div class="field"><label>Tipo de usuario</label><div class="tipo-chips" style="margin:0">${["tecnico", "supervisor", "admin"].map((r) => `<button class="chip ${m.rol === r ? "on" : ""}" onclick="busy(this,()=>setMiembro('${uid}',{rol:'${r}'}))">${ROL[r]}</button>`).join("")}</div></div>
    <div class="card list">
-    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{rol:'${m.rol === "admin" ? "tecnico" : "admin"}'}))"><div class="ico">${ic("swap")}</div><div class="grow"><div class="t1">${m.rol === "admin" ? "Pasar a técnico" : "Hacer administrador"}</div><div class="t2">${m.rol === "admin" ? "Ya no podrá editar clientes ni equipos" : "Podrá editar clientes, equipos y agenda"}</div></div></button>
-    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{activo:${!m.activo}}))"><div class="ico" style="${m.activo ? "background:var(--badbg);color:var(--bad)" : ""}">${ic(m.activo ? "x" : "check")}</div><div class="grow"><div class="t1">${m.activo ? "Quitar acceso" : "Devolver acceso"}</div><div class="t2">${m.activo ? "Sus informes se conservan" : ""}</div></div></button></div>`);
+    ${m.usuario ? `<button class="item" onclick="busy(this,()=>restablecer('${uid}'))"><div class="ico">${ic("key")}</div><div class="grow"><div class="t1">Restablecer contraseña</div><div class="t2">Genera una temporal para enviársela</div></div></button>` : ""}
+    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{activo:${!m.activo}}))"><div class="ico" style="${m.activo ? "background:var(--badbg);color:var(--bad)" : ""}">${ic(m.activo ? "x" : "check")}</div><div class="grow"><div class="t1">${m.activo ? "Quitar acceso" : "Devolver acceso"}</div><div class="t2">${m.activo ? "Ya no podrá entrar; sus informes se conservan" : "Podrá volver a entrar con su usuario"}</div></div></button></div>`);
 }
 async function setMiembro(uid, patch) {
   if (S.mode === "cloud") { needOnline(); const { error } = await sb.from("miembros").update(patch).eq("empresa_id", S.empresaId).eq("user_id", uid); if (error) throw error; }
+  else if (patch.rol && patch.rol !== "admin" && !DB.miembros.some((m) => m.user_id !== uid && m.rol === "admin" && m.activo)) return toast("La empresa debe tener al menos un administrador activo");
   Object.assign(miembro(uid), patch); await persist(); closeSheet(); rerender(); toast("Cambios guardados");
+}
+async function restablecer(uid) {
+  const u = miembro(uid) || DB.cliUsers.find((x) => x.user_id === uid), password = claveTemporal();
+  if (!(await confirmar(`¿Restablecer la contraseña de ${u.nombre}? La actual dejará de funcionar.`, "Restablecer"))) return;
+  if (S.mode === "cloud") { needOnline(); await llamarUsuarios({ accion: "clave", empresa_id: S.empresaId, user_id: uid, password }); }
+  credenciales(u.nombre, u.usuario, password, false);
+}
+function accesoSheet(uid) {
+  const u = DB.cliUsers.find((x) => x.user_id === uid);
+  openSheet(`<h3 style="margin:0 0 4px">${esc(u.nombre)}</h3><div class="t2" style="margin-bottom:12px">Acceso al portal · usuario ${esc(u.usuario || "—")}</div>
+   <div class="card list">
+    ${u.usuario ? `<button class="item" onclick="busy(this,()=>restablecer('${uid}'))"><div class="ico">${ic("key")}</div><div class="grow"><div class="t1">Restablecer contraseña</div></div></button>` : ""}
+    <button class="item" onclick="busy(this,()=>quitarAcceso('${uid}'))"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("trash")}</div><div class="grow"><div class="t1">Quitar acceso</div><div class="t2">Ya no podrá ver los equipos ni informes</div></div></button></div>`);
+}
+async function quitarAcceso(uid) {
+  const u = DB.cliUsers.find((x) => x.user_id === uid);
+  if (!(await confirmar(`¿Quitar el acceso de ${u.nombre}?`, "Quitar", true))) return accesoSheet(uid);
+  if (S.mode === "cloud") { needOnline(); const { error } = await sb.from("cliente_usuarios").delete().eq("cliente_id", u.cliente_id).eq("user_id", uid); if (error) throw error; }
+  DB.cliUsers = DB.cliUsers.filter((x) => x.user_id !== uid); await persist(); closeSheet(); rerender(); toast("Acceso quitado");
 }
 
 SCR.empresa = () => { const e = DB.empresa || {}; const v = (k) => esc(e[k] || ""); return { t: "Datos de la empresa", h: `
@@ -1434,11 +1561,11 @@ SCR.c_informes = () => {
   return { t: "Informes", h: listOr(allSrv().filter((s) => ids.has(s.equipo_id)).sort(sortSrv).map(srvItem), "Aún no hay informes") };
 };
 SCR.perfil = () => {
-  const rol = { admin: "Administrador", tecnico: "Técnico", cliente: "Cliente" }[S.role];
+  const rol = ROL[S.role];
   const lugar = S.role === "cliente" ? (DB.clientes.find((x) => x.id === S.clienteId) || {}).nombre : DB.empresa && DB.empresa.nombre;
   return { t: "Perfil", h: `
   <div class="card pad row"><div class="ico" style="width:56px;height:56px;border-radius:50%;font-size:20px;font-weight:700">${esc(iniciales(S.nombre))}</div>
-   <div class="grow"><div class="t1" style="font-size:17px">${esc(S.nombre)}</div><div class="t2">${rol} · ${esc(lugar || "")}</div><div class="t2">${esc(S.email)}</div></div></div>
+   <div class="grow"><div class="t1" style="font-size:17px">${esc(S.nombre)}</div><div class="t2">${rol} · ${esc(lugar || "")}</div><div class="t2">${esc(cuentaTxt())}</div></div></div>
   ${S.mode === "cloud" && S.role !== "cliente" ? `<div class="card pad mt row"><div class="ico" style="background:${DB.outbox.length ? "var(--warnbg);color:var(--warn)" : "var(--okbg);color:var(--ok)"}">${ic(DB.outbox.length ? "refresh" : "check")}</div><div class="grow"><div class="t1">${DB.outbox.length ? DB.outbox.length + " informe(s) por enviar" : "Todo sincronizado"}</div><div class="t2" style="white-space:normal">${S.syncErr ? esc(S.syncErr) : navigator.onLine ? "Conectado" : "Sin conexión"}</div></div>${DB.outbox.length ? `<button class="btn sm pri" onclick="busy(this,()=>sync(true))">Enviar</button>` : ""}</div>` : ""}
   <div class="card list mt">${installItem()}${cuentaItems()}</div>
   <p style="text-align:center;font-size:11.5px;color:var(--muted);margin-top:16px">MantenQR v${esc(MANTENQR_VERSION)}</p>` };

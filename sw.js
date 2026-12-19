@@ -1,5 +1,5 @@
 // Service worker: permite abrir MantenQR sin conexión (los datos viven en el navegador).
-const CACHE = 'mantenqr-48dd847f61';
+const CACHE = 'mantenqr-66769c84aa';
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icons/icon-64.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png', 'vendor/xlsx.mini.min.js'];
 
 self.addEventListener('install', (e) => {

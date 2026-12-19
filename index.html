@@ -276,6 +276,11 @@ textarea.input{min-height:80px;resize:vertical}
 .kpi.ind.bad{border-left-color:var(--bad)} .kpi.ind.bad .sem{background:var(--bad)} .kpi.ind.bad .n{color:var(--bad)}
 .chip.chipbad.on{background:var(--bad);border-color:var(--bad);color:#fff}
 
+/* tipo de usuario */
+.radio{display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border-radius:12px;background:#fff;box-shadow:var(--sh);margin-bottom:8px;cursor:pointer;font-weight:400}
+.radio input{margin-top:3px;accent-color:var(--teal)} .radio small{color:var(--muted)}
+.radio:has(input:checked){outline:2px solid var(--teal)}
+
 </style>
 </head>
 <body>
@@ -2609,7 +2614,7 @@ Resources:`;for(let t of c){if(!t||typeof t!=`string`)throw Error(`@supabase/aut
 `);let e=await s.signMessage(new TextEncoder().encode(t),`utf8`);if(!e||!(e instanceof Uint8Array))throw Error(`@supabase/auth-js: Wallet signMessage() API returned an recognized value`);n=e}}try{let{data:r,error:i}=await Y(this.fetch,`POST`,`${this.url}/token?grant_type=web3`,{headers:this.headers,body:Object.assign({chain:`solana`,message:t,signature:B(n)},e.options?.captchaToken?{gotrue_meta_security:{captcha_token:e.options?.captchaToken}}:null),xform:X});if(i)throw i;if(!r||!r.session||!r.user){let e=new z;return this._returnResult({data:{user:null,session:null},error:e})}return r.session&&(await this._saveSession(r.session),await this._notifyAllSubscribers(`SIGNED_IN`,r.session)),this._returnResult({data:Object.assign({},r),error:i})}catch(e){if(F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}}async _exchangeCodeForSession(e,t){let n=t?.flowId!=null,r=n?ti(t?.flowId):V()?ti(Ur(window.location.href)[N]):null;n&&!r&&this._debug(`#_exchangeCodeForSession()`,`provided flowId is not a valid flow id`,t?.flowId);let{verifier:i,flowId:a}=n&&!r?{verifier:null,flowId:null}:await si(this.storage,this.storageKey,r),[o,s]=(i??``).split(`/`);try{if(!o&&this.flowType===`pkce`)throw new br;let{data:t,error:n}=await Y(this.fetch,`POST`,`${this.url}/token?grant_type=pkce`,{headers:this.headers,body:{auth_code:e,code_verifier:o},xform:X});if(await K(this.storage,this.storageKey,a),n)throw n;if(!t||!t.session||!t.user){let e=new z;return this._returnResult({data:{user:null,session:null,redirectType:null},error:e})}return t.session&&(await this._saveSession(t.session),await this._notifyAllSubscribers(s===`recovery`?`PASSWORD_RECOVERY`:`SIGNED_IN`,t.session)),this._returnResult({data:Object.assign(Object.assign({},t),{redirectType:s??null}),error:n})}catch(e){if(await K(this.storage,this.storageKey,a),F(e))return this._returnResult({data:{user:null,session:null,redirectType:null},error:e});throw e}}async signInWithIdToken(e){try{let{options:t,provider:n,token:r,access_token:i,nonce:a}=e,{data:o,error:s}=await Y(this.fetch,`POST`,`${this.url}/token?grant_type=id_token`,{headers:this.headers,body:{provider:n,id_token:r,access_token:i,nonce:a,gotrue_meta_security:{captcha_token:t?.captchaToken}},xform:X});if(s)return this._returnResult({data:{user:null,session:null},error:s});if(!o||!o.session||!o.user){let e=new z;return this._returnResult({data:{user:null,session:null},error:e})}return o.session&&(await this._saveSession(o.session),await this._notifyAllSubscribers(`SIGNED_IN`,o.session)),this._returnResult({data:o,error:s})}catch(e){if(F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}}async signInWithOtp(e){let t=null;try{if(`email`in e){let{email:n,options:r}=e,i=null,a=null;this.flowType===`pkce`&&([i,a,t]=await this._getCodeChallengeAndMethod());let{error:o}=await Y(this.fetch,`POST`,`${this.url}/otp`,{headers:this.headers,body:{email:n,data:r?.data??{},create_user:r?.shouldCreateUser??!0,gotrue_meta_security:{captcha_token:r?.captchaToken},code_challenge:i,code_challenge_method:a},redirectTo:this._maybeAppendFlowIdToRedirect(r?.emailRedirectTo,t)});return this._returnResult({data:{user:null,session:null},error:o})}if(`phone`in e){let{phone:t,options:n}=e,{data:r,error:i}=await Y(this.fetch,`POST`,`${this.url}/otp`,{headers:this.headers,body:{phone:t,data:n?.data??{},create_user:n?.shouldCreateUser??!0,gotrue_meta_security:{captcha_token:n?.captchaToken},channel:n?.channel??`sms`}});return this._returnResult({data:{user:null,session:null,messageId:r?.message_id},error:i})}throw new gr(`You must provide either an email or phone number.`)}catch(e){if(await K(this.storage,this.storageKey,t),F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}}async verifyOtp(e){try{let t,n;`options`in e&&(t=e.options?.redirectTo,n=e.options?.captchaToken);let{data:r,error:i}=await Y(this.fetch,`POST`,`${this.url}/verify`,{headers:this.headers,body:Object.assign(Object.assign({},e),{gotrue_meta_security:{captcha_token:n}}),redirectTo:t,xform:X});if(i)throw i;if(!r)throw Error(`An error occurred on token verification.`);let a=r.session,o=r.user;return a?.access_token&&(await this._saveSession(a),await this._notifyAllSubscribers(e.type==`recovery`?`PASSWORD_RECOVERY`:`SIGNED_IN`,a)),this._returnResult({data:{user:o,session:a},error:null})}catch(e){if(F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}}async signInWithSSO(e){let t=null;try{let n=null,r=null;this.flowType===`pkce`&&([n,r,t]=await this._getCodeChallengeAndMethod());let i=await Y(this.fetch,`POST`,`${this.url}/sso`,{body:Object.assign(Object.assign(Object.assign(Object.assign(Object.assign({},`providerId`in e?{provider_id:e.providerId}:null),`domain`in e?{domain:e.domain}:null),{redirect_to:this._maybeAppendFlowIdToRedirect(e.options?.redirectTo,t)}),e?.options?.captchaToken?{gotrue_meta_security:{captcha_token:e.options.captchaToken}}:null),{skip_http_redirect:!0,code_challenge:n,code_challenge_method:r}),headers:this.headers,xform:Ti});return i.data?.url&&V()&&!e.options?.skipBrowserRedirect&&window.location.assign(i.data.url),this._returnResult(i)}catch(e){if(await K(this.storage,this.storageKey,t),F(e))return this._returnResult({data:null,error:e});throw e}}async reauthenticate(){return await this.initializePromise,this.lock==null?await this._reauthenticate():await this._acquireLock(this.lockAcquireTimeout,async()=>await this._reauthenticate())}async _reauthenticate(){try{return await this._useSession(async e=>{let{data:{session:t},error:n}=e;if(n)throw n;if(!t)throw new R;let{error:r}=await Y(this.fetch,`GET`,`${this.url}/reauthenticate`,{headers:this.headers,jwt:t.access_token});return this._returnResult({data:{user:null,session:null},error:r})})}catch(e){if(F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}}async resend(e){let t=null;try{let n=`${this.url}/resend`;if(`email`in e){let{email:r,type:i,options:a}=e,o=null,s=null;this.flowType===`pkce`&&([o,s,t]=await this._getCodeChallengeAndMethod());let{error:c}=await Y(this.fetch,`POST`,n,{headers:this.headers,body:{email:r,type:i,gotrue_meta_security:{captcha_token:a?.captchaToken},code_challenge:o,code_challenge_method:s},redirectTo:this._maybeAppendFlowIdToRedirect(a?.emailRedirectTo,t)});return c&&await K(this.storage,this.storageKey,t),this._returnResult({data:{user:null,session:null},error:c})}else if(`phone`in e){let{phone:t,type:r,options:i}=e,{data:a,error:o}=await Y(this.fetch,`POST`,n,{headers:this.headers,body:{phone:t,type:r,gotrue_meta_security:{captcha_token:i?.captchaToken}}});return this._returnResult({data:{user:null,session:null,messageId:a?.message_id},error:o})}throw new gr(`You must provide either an email or phone number and a type`)}catch(e){if(await K(this.storage,this.storageKey,t),F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}}async getSession(){return await this.initializePromise,this.lock==null?await this._useSession(async e=>e):await this._acquireLock(this.lockAcquireTimeout,async()=>this._useSession(async e=>e))}async _acquireLock(e,t){this._debug(`#_acquireLock`,`begin`,e);try{if(this.lockAcquired){let e=this.pendingInLock.length?this.pendingInLock[this.pendingInLock.length-1]:Promise.resolve(),n=(async()=>(await e,await t()))();return this.pendingInLock.push((async()=>{try{await n}catch{}})()),n}return await this.lock(`lock:${this.storageKey}`,e,async()=>{this._debug(`#_acquireLock`,`lock acquired for storage key`,this.storageKey);try{this.lockAcquired=!0;let e=t();for(this.pendingInLock.push((async()=>{try{await e}catch{}})()),await e;this.pendingInLock.length;){let e=[...this.pendingInLock];await Promise.all(e),this.pendingInLock.splice(0,e.length)}return await e}finally{this._debug(`#_acquireLock`,`lock released for storage key`,this.storageKey),this.lockAcquired=!1}})}finally{this._debug(`#_acquireLock`,`end`)}}async _useSession(e){this._debug(`#_useSession`,`begin`);try{return await e(await this.__loadSession())}finally{this._debug(`#_useSession`,`end`)}}async __loadSession(){this._debug(`#__loadSession()`,`begin`),this.lock!=null&&!this.lockAcquired&&this._debug(`#__loadSession()`,`used outside of an acquired lock!`,Error().stack);try{let e=null,t=await W(this.storage,this.storageKey);if(this._debug(`#getSession()`,`session from storage`,t),t!==null&&(this._isValidSession(t)?e=t:(this._debug(`#getSession()`,`session from storage is not valid`),await this._removeSession())),!e)return{data:{session:null},error:null};let n=e.expires_at?e.expires_at*1e3-Date.now()<cr:!1;if(this._debug(`#__loadSession()`,`session has${n?``:` not`} expired`,`expires_at`,e.expires_at),!n)return{data:{session:await this._hydrateSessionUser(e)},error:null};let{data:r,error:i}=await this._callRefreshToken(e.refresh_token);if(i){let e=await W(this.storage,this.storageKey);return e&&this._isValidSession(e)&&e.expires_at&&e.expires_at*1e3>Date.now()?this._returnResult({data:{session:await this._hydrateSessionUser(e)},error:null}):this._returnResult({data:{session:null},error:i})}return this._returnResult({data:{session:r},error:null})}finally{this._debug(`#__loadSession()`,`end`)}}async _hydrateSessionUser(e){if(this.userStorage){let t=await W(this.userStorage,this.storageKey+`-user`);e.user=t?.user?t.user:_i()}if(this.storage.isServer&&e.user&&!e.user.__isUserNotAvailableProxy){let t={value:this.suppressGetSessionWarning};e.user=vi(e.user,t),t.value&&(this.suppressGetSessionWarning=!0)}return e}async getUser(e){if(e)return await this._getUser(e);await this.initializePromise;let t;return t=this.lock==null?await this._getUser():await this._acquireLock(this.lockAcquireTimeout,async()=>await this._getUser()),t.data.user&&(this.suppressGetSessionWarning=!0),t}async _getUser(e){try{return e?await Y(this.fetch,`GET`,`${this.url}/user`,{headers:this.headers,jwt:e,xform:Z}):await this._useSession(async e=>{let{data:t,error:n}=e;if(n)throw n;return!t.session?.access_token&&!this.hasCustomAuthorizationHeader?{data:{user:null},error:new R}:await Y(this.fetch,`GET`,`${this.url}/user`,{headers:this.headers,jwt:t.session?.access_token??void 0,xform:Z})})}catch(e){if(F(e))return hr(e)&&await this._removeSession(),this._returnResult({data:{user:null},error:e});throw e}}async updateUser(e,t={}){return await this.initializePromise,this.lock==null?await this._updateUser(e,t):await this._acquireLock(this.lockAcquireTimeout,async()=>await this._updateUser(e,t))}async _updateUser(e,t={}){let n=null;try{return await this._useSession(async r=>{let{data:i,error:a}=r;if(a)throw a;if(!i.session)throw new R;let o=i.session,s=null,c=null;this.flowType===`pkce`&&e.email!=null&&([s,c,n]=await this._getCodeChallengeAndMethod());let{data:l,error:u}=await Y(this.fetch,`PUT`,`${this.url}/user`,{headers:this.headers,redirectTo:this._maybeAppendFlowIdToRedirect(t?.emailRedirectTo,n),body:Object.assign(Object.assign({},e),{code_challenge:s,code_challenge_method:c}),jwt:o.access_token,xform:Z});if(u)throw u;return o.user=l.user,await this._saveSession(o),await this._notifyAllSubscribers(`USER_UPDATED`,o),this._returnResult({data:{user:o.user},error:null})})}catch(e){if(await K(this.storage,this.storageKey,n),F(e))return this._returnResult({data:{user:null},error:e});throw e}}async setSession(e){return await this.initializePromise,this.lock==null?await this._setSession(e):await this._acquireLock(this.lockAcquireTimeout,async()=>await this._setSession(e))}async _setSession(e){try{if(!e.access_token||!e.refresh_token)throw new R;let t=Date.now()/1e3,n=t,r=!0,i=null,{payload:a}=qr(e.access_token);if(a.exp&&(n=a.exp,r=n<=t),r){let{data:t,error:n}=await this._callRefreshToken(e.refresh_token);if(n)return this._returnResult({data:{user:null,session:null},error:n});if(!t)return{data:{user:null,session:null},error:null};i=t}else{let{data:r,error:a}=await this._getUser(e.access_token);if(a)return this._returnResult({data:{user:null,session:null},error:a});i={access_token:e.access_token,refresh_token:e.refresh_token,user:r.user,token_type:`bearer`,expires_in:n-t,expires_at:n},await this._saveSession(i),await this._notifyAllSubscribers(`SIGNED_IN`,i)}return this._returnResult({data:{user:i.user,session:i},error:null})}catch(e){if(F(e))return this._returnResult({data:{session:null,user:null},error:e});throw e}}async refreshSession(e){return await this.initializePromise,this.lock==null?await this._refreshSession(e):await this._acquireLock(this.lockAcquireTimeout,async()=>await this._refreshSession(e))}async _refreshSession(e){try{return await this._useSession(async t=>{if(!e){let{data:n,error:r}=t;if(r)throw r;e=n.session??void 0}if(!e?.refresh_token)throw new R;let{data:n,error:r}=await this._callRefreshToken(e.refresh_token);return r?this._returnResult({data:{user:null,session:null},error:r}):n?this._returnResult({data:{user:n.user,session:n},error:null}):this._returnResult({data:{user:null,session:null},error:null})})}catch(e){if(F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}}async _getSessionFromURL(e,t){try{if(!V())throw new _r(`No browser detected.`);if(e.error||e.error_description||e.error_code)throw new _r(e.error_description||`Error in URL with unspecified error_description`,{error:e.error||`unspecified_error`,code:e.error_code||`unspecified_code`});switch(t){case`implicit`:if(this.flowType===`pkce`)throw new yr(`Not a valid PKCE flow url.`);break;case`pkce`:if(this.flowType===`implicit`)throw new _r(`Not a valid implicit grant flow url.`);break;default:}if(t===`pkce`){if(this._debug(`#_initialize()`,`begin`,`is PKCE flow`,!0),!e.code)throw new yr(`No code detected.`);let{data:t,error:n}=await this._exchangeCodeForSession(e.code,{flowId:e[N]});if(n)throw n;let r=new URL(window.location.href);return r.searchParams.delete(`code`),r.searchParams.delete(N),window.history.replaceState(window.history.state,``,r.toString()),{data:{session:t.session,redirectType:t.redirectType??null},error:null}}let{provider_token:n,provider_refresh_token:r,access_token:i,refresh_token:a,expires_in:o,expires_at:s,token_type:c}=e;if(!i||!o||!a||!c)throw new _r(`No session defined in URL`);let l=Math.round(Date.now()/1e3),u=parseInt(o),d=l+u;s&&(d=parseInt(s));let f=d-l;f*1e3<=M&&console.warn(`@supabase/gotrue-js: Session as retrieved from URL expires in ${f}s, should have been closer to ${u}s`);let p=d-u;l-p>=120?console.warn(`@supabase/gotrue-js: Session as retrieved from URL was issued over 120s ago, URL could be stale`,p,d,l):l-p<0&&console.warn(`@supabase/gotrue-js: Session as retrieved from URL was issued in the future? Check the device clock for skew`,p,d,l);let{data:m,error:h}=await this._getUser(i);if(h)throw h;let g={provider_token:n,provider_refresh_token:r,access_token:i,expires_in:u,expires_at:d,refresh_token:a,token_type:c,user:m.user};return window.location.hash=``,this._debug(`#_getSessionFromURL()`,`clearing window.location.hash`),this._returnResult({data:{session:g,redirectType:e.type},error:null})}catch(e){if(F(e))return this._returnResult({data:{session:null,redirectType:null},error:e});throw e}}_isImplicitGrantCallback(e){return typeof this.detectSessionInUrl==`function`?this.detectSessionInUrl(new URL(window.location.href),e):!!(e.access_token||e.error||e.error_description||e.error_code)}async _isPKCECallback(e){if(!e.code)return!1;let t=ti(e[N]);return t&&await W(this.storage,ri(this.storageKey,t))?!0:!!await W(this.storage,`${this.storageKey}-code-verifier`)}async signOut(e={scope:`global`}){return await this.initializePromise,this.lock==null?await this._signOut(e):await this._acquireLock(this.lockAcquireTimeout,async()=>await this._signOut(e))}async _signOut({scope:e=`global`}={}){return await this._useSession(async t=>{let n=async()=>{await this._removeSession()},{data:r,error:i}=t;if(i&&!hr(i))return e===`local`&&Cr(i)&&await n(),this._returnResult({error:i});let a=r.session?.access_token,o=null,s=e=>{if(o)throw o.thrown;return e};if(e===`local`)try{await n()}catch(e){o={thrown:e}}if(a){let{error:t}=await this.admin.signOut(a,e);if(t&&!(mr(t)&&(t.status===404||t.status===401||t.status===403)||hr(t)))return s(this._returnResult({error:t}))}return e===`global`&&await n(),s(this._returnResult({error:null}))})}onAuthStateChange(e){let t=Vr(),n={id:t,callback:e,unsubscribe:()=>{this._debug(`#unsubscribe()`,`state change callback with id removed`,t),this.stateChangeEmitters.delete(t)}};return this._debug(`#onAuthStateChange()`,`registered callback with id`,t),this.stateChangeEmitters.set(t,n),(async()=>{await this.initializePromise,this.lock==null?await this._emitInitialSession(t):await this._acquireLock(this.lockAcquireTimeout,async()=>{this._emitInitialSession(t)})})(),{data:{subscription:n}}}async _emitInitialSession(e){return await this._useSession(async t=>{try{let{data:{session:n},error:r}=t;if(r)throw r;await this.stateChangeEmitters.get(e)?.callback(`INITIAL_SESSION`,n),this._debug(`INITIAL_SESSION`,`callback id`,e,`session`,n)}catch(t){if(await this.stateChangeEmitters.get(e)?.callback(`INITIAL_SESSION`,null),this._debug(`INITIAL_SESSION`,`callback id`,e,`error`,t),Tr(t))return;hr(t)||Cr(t)||mr(t)&&(t.code===`refresh_token_not_found`||t.code===`refresh_token_already_used`||t.code===`session_expired`)?console.warn(t):console.error(t)}})}async resetPasswordForEmail(e,t={}){let n=null,r=null,i=null;this.flowType===`pkce`&&([n,r,i]=await this._getCodeChallengeAndMethod(!0));try{return await Y(this.fetch,`POST`,`${this.url}/recover`,{body:{email:e,code_challenge:n,code_challenge_method:r,gotrue_meta_security:{captcha_token:t.captchaToken}},headers:this.headers,redirectTo:this._maybeAppendFlowIdToRedirect(t.redirectTo,i)})}catch(e){if(await K(this.storage,this.storageKey,i),F(e))return this._returnResult({data:null,error:e});throw e}}async getUserIdentities(){try{let{data:e,error:t}=await this.getUser();if(t)throw t;return this._returnResult({data:{identities:e.user.identities??[]},error:null})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async linkIdentity(e){return`token`in e?this.linkIdentityIdToken(e):this.linkIdentityOAuth(e)}async linkIdentityOAuth(e){let t=null;try{let{data:n,error:r}=await this._useSession(async n=>{let{data:r,error:i}=n;if(i)throw i;let{url:a,flowId:o}=await this._getUrlForProvider(`${this.url}/user/identities/authorize`,e.provider,{redirectTo:e.options?.redirectTo,scopes:e.options?.scopes,queryParams:e.options?.queryParams,skipBrowserRedirect:!0});return t=o,await Y(this.fetch,`GET`,a,{headers:this.headers,jwt:r.session?.access_token??void 0})});if(r)throw r;return V()&&!e.options?.skipBrowserRedirect&&window.location.assign(n?.url),this._returnResult({data:{provider:e.provider,url:n?.url,flowId:t},error:null})}catch(n){if(F(n))return this._returnResult({data:{provider:e.provider,url:null,flowId:t},error:n});throw n}}async linkIdentityIdToken(e){return await this._useSession(async t=>{try{let{error:n,data:{session:r}}=t;if(n)throw n;let{options:i,provider:a,token:o,access_token:s,nonce:c}=e,{data:l,error:u}=await Y(this.fetch,`POST`,`${this.url}/token?grant_type=id_token`,{headers:this.headers,jwt:r?.access_token??void 0,body:{provider:a,id_token:o,access_token:s,nonce:c,link_identity:!0,gotrue_meta_security:{captcha_token:i?.captchaToken}},xform:X});return u?this._returnResult({data:{user:null,session:null},error:u}):!l||!l.session||!l.user?this._returnResult({data:{user:null,session:null},error:new z}):(l.session&&(await this._saveSession(l.session),await this._notifyAllSubscribers(`USER_UPDATED`,l.session)),this._returnResult({data:l,error:u}))}catch(e){if(await K(this.storage,this.storageKey,null),F(e))return this._returnResult({data:{user:null,session:null},error:e});throw e}})}async unlinkIdentity(e){try{return await this._useSession(async t=>{let{data:n,error:r}=t;if(r)throw r;return await Y(this.fetch,`DELETE`,`${this.url}/user/identities/${e.identity_id}`,{headers:this.headers,jwt:n.session?.access_token??void 0})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _refreshAccessToken(e){let t=`#_refreshAccessToken()`;this._debug(t,`begin`);try{let n=Date.now();return await Yr(async n=>(n>0&&await Jr(200*2**(n-1)),this._debug(t,`refreshing attempt`,n),await Y(this.fetch,`POST`,`${this.url}/token?grant_type=refresh_token`,{body:{refresh_token:e},headers:this.headers,xform:X})),(e,t)=>{let r=200*2**e;return t&&Cr(t)&&Date.now()+r-n<M})}catch(e){if(this._debug(t,`error`,e),F(e))return this._returnResult({data:{session:null,user:null},error:e});throw e}finally{this._debug(t,`end`)}}_isValidSession(e){return typeof e==`object`&&!!e&&`access_token`in e&&`refresh_token`in e&&`expires_at`in e}async _handleProviderSignIn(e,t){let{url:n,flowId:r}=await this._getUrlForProvider(`${this.url}/authorize`,e,{redirectTo:t.redirectTo,scopes:t.scopes,queryParams:t.queryParams});return this._debug(`#_handleProviderSignIn()`,`provider`,e,`options`,t,`url`,n),V()&&!t.skipBrowserRedirect&&window.location.assign(n),{data:{provider:e,url:n,flowId:r},error:null}}async _recoverAndRefresh(){let e=`#_recoverAndRefresh()`;this._debug(e,`begin`);try{let t=await W(this.storage,this.storageKey);if(t&&this.userStorage){let e=await W(this.userStorage,this.storageKey+`-user`);!this.storage.isServer&&Object.is(this.storage,this.userStorage)&&!e&&(e={user:t.user},await U(this.userStorage,this.storageKey+`-user`,e)),t.user=e?.user??_i()}else if(t&&!t.user&&!t.user){let e=await W(this.storage,this.storageKey+`-user`);e&&e?.user?(t.user=e.user,await G(this.storage,this.storageKey+`-user`),await U(this.storage,this.storageKey,t)):t.user=_i()}if(this._debug(e,`session from storage`,t),!this._isValidSession(t)){this._debug(e,`session is not valid`),t!==null&&await this._removeSession();return}let n=(t.expires_at??1/0)*1e3-Date.now()<cr;if(this._debug(e,`session has${n?``:` not`} expired with margin of ${cr}s`),n){if(this.autoRefreshToken&&t.refresh_token){let{error:n}=await this._callRefreshToken(t.refresh_token);n&&(Tr(n)?this._debug(e,`refresh discarded by commit guard`,n):this._debug(e,`refresh failed`,n))}}else if(t.user&&t.user.__isUserNotAvailableProxy===!0)try{let{data:n,error:r}=await this._getUser(t.access_token);!r&&n?.user?(t.user=n.user,await this._saveSession(t),await this._notifyAllSubscribers(`SIGNED_IN`,t)):this._debug(e,`could not get user data, skipping SIGNED_IN notification`)}catch(t){console.error(`Error getting user data:`,t),this._debug(e,`error getting user data, skipping SIGNED_IN notification`,t)}else await this._notifyAllSubscribers(`SIGNED_IN`,t)}catch(t){this._debug(e,`error`,t),Cr(t)?console.warn(t):console.error(t);return}finally{this._debug(e,`end`)}}async _callRefreshToken(e){var t,n;if(!e)throw new R;if(this.refreshingDeferred)return this.refreshingDeferred.promise;if(this.lastRefreshFailure&&this.lastRefreshFailure.refreshToken===e&&Date.now()<this.lastRefreshFailure.expiresAt)return this._debug(`#_callRefreshToken()`,`returning cached failure (cooldown active)`),this.lastRefreshFailure.result;let r=`#_callRefreshToken()`;this._debug(r,`begin`);try{this.refreshingDeferred=new Kr,this.refreshingDeferred.promise.then(void 0,()=>{});let t=await W(this.storage,this.storageKey),{data:n,error:i}=await this._refreshAccessToken(e);if(i)throw i;if(!n.session)throw new R;let a=await W(this.storage,this.storageKey);if(t!==null&&(a===null||a.refresh_token!==t.refresh_token)){this._debug(r,`commit guard: storage changed since refresh started, discarding rotated tokens`,{startedWith:`present`,nowHolds:a?`replaced`:`cleared`});let e={data:null,error:new wr};return this.refreshingDeferred.resolve(e),e}let o=this._sessionRemovalEpoch;if(await this._saveSession(n.session),this._sessionRemovalEpoch!==o){this._debug(r,`commit guard (post-save): _removeSession ran during _saveSession, undoing write`),await G(this.storage,this.storageKey),this.userStorage&&await G(this.userStorage,this.storageKey+`-user`);let e={data:null,error:new wr};return this.refreshingDeferred.resolve(e),e}await this._notifyAllSubscribers(`TOKEN_REFRESHED`,n.session);let s={data:n.session,error:null};return this.lastRefreshFailure=null,this.refreshingDeferred.resolve(s),s}catch(i){if(this._debug(r,`error`,i),F(i)){let n={data:null,error:i};if(!Cr(i)){let e=await W(this.storage,this.storageKey);e?.expires_at&&e.expires_at*1e3>Date.now()?this._debug(r,`proactive refresh failed, access token still valid — preserving session`):await this._removeSession()}return this.lastRefreshFailure={refreshToken:e,result:n,expiresAt:Date.now()+6e4},(t=this.refreshingDeferred)==null||t.resolve(n),n}throw(n=this.refreshingDeferred)==null||n.reject(i),i}finally{this.refreshingDeferred=null,this._debug(r,`end`)}}async _notifyAllSubscribers(e,t,n=!0){if(this._pendingInitNotifications!==null&&n){this._pendingInitNotifications.push({event:e,session:t,broadcast:n});return}let r=`#_notifyAllSubscribers(${e})`;this._debug(r,`begin`,t,`broadcast = ${n}`);try{this.broadcastChannel&&n&&this.broadcastChannel.postMessage({event:e,session:t});let r=[],i=Array.from(this.stateChangeEmitters.values()).map(async n=>{try{await n.callback(e,t)}catch(e){r.push(e)}});if(await Promise.all(i),r.length>0){for(let e=0;e<r.length;e+=1)console.error(r[e]);throw r[0]}}finally{this._debug(r,`end`)}}async _saveSession(e){this._debug(`#_saveSession()`,e),this.suppressGetSessionWarning=!0;let t=Object.assign({},e),n=t.user&&t.user.__isUserNotAvailableProxy===!0;if(this.userStorage){!n&&t.user&&await U(this.userStorage,this.storageKey+`-user`,{user:t.user});let e=Object.assign({},t);delete e.user;let r=yi(e);await U(this.storage,this.storageKey,r)}else{let e=yi(t);await U(this.storage,this.storageKey,e)}}async _removeSession(){this._sessionRemovalEpoch+=1,this._debug(`#_removeSession()`),this.lastRefreshFailure=null,this.suppressGetSessionWarning=!1,await G(this.storage,this.storageKey),await ci(this.storage,this.storageKey),await G(this.storage,this.storageKey+`-user`),this.userStorage&&await G(this.userStorage,this.storageKey+`-user`),await this._notifyAllSubscribers(`SIGNED_OUT`,null)}_removeVisibilityChangedCallback(){this._debug(`#_removeVisibilityChangedCallback()`);let e=this.visibilityChangedCallback;this.visibilityChangedCallback=null;try{e&&V()&&window!=null&&window.removeEventListener&&window.removeEventListener(`visibilitychange`,e)}catch(e){console.error(`removing visibilitychange callback failed`,e)}}async _startAutoRefresh(){await this._stopAutoRefresh(),this._debug(`#_startAutoRefresh()`);let e=setInterval(()=>this._autoRefreshTokenTick(),M);this.autoRefreshTicker=e,e&&typeof e==`object`&&typeof e.unref==`function`?e.unref():typeof Deno<`u`&&typeof Deno.unrefTimer==`function`&&Deno.unrefTimer(e);let t=setTimeout(async()=>{await this.initializePromise,await this._autoRefreshTokenTick()},0);this.autoRefreshTickTimeout=t,t&&typeof t==`object`&&typeof t.unref==`function`?t.unref():typeof Deno<`u`&&typeof Deno.unrefTimer==`function`&&Deno.unrefTimer(t)}async _stopAutoRefresh(){this._debug(`#_stopAutoRefresh()`);let e=this.autoRefreshTicker;this.autoRefreshTicker=null,e&&clearInterval(e);let t=this.autoRefreshTickTimeout;this.autoRefreshTickTimeout=null,t&&clearTimeout(t)}async startAutoRefresh(){this._removeVisibilityChangedCallback(),await this._startAutoRefresh()}async stopAutoRefresh(){this._removeVisibilityChangedCallback(),await this._stopAutoRefresh()}async dispose(){var e;this._removeVisibilityChangedCallback(),await this._stopAutoRefresh(),(e=this.broadcastChannel)==null||e.close(),this.broadcastChannel=null,this.stateChangeEmitters.clear()}async _autoRefreshTokenTick(){if(this._debug(`#_autoRefreshTokenTick()`,`begin`),this.lock!=null){try{await this._acquireLock(0,async()=>{try{let e=Date.now();try{return await this._useSession(async t=>{let{data:{session:n}}=t;if(!n||!n.refresh_token||!n.expires_at){this._debug(`#_autoRefreshTokenTick()`,`no session`);return}let r=Math.floor((n.expires_at*1e3-e)/M);this._debug(`#_autoRefreshTokenTick()`,`access token expires in ${r} ticks, a tick lasts ${M}ms, refresh threshold is 3 ticks`),r<=3&&await this._callRefreshToken(n.refresh_token)})}catch(e){console.error(`Auto refresh tick failed with error. This is likely a transient error.`,e)}}finally{this._debug(`#_autoRefreshTokenTick()`,`end`)}})}catch(e){if(e instanceof Mi)this._debug(`auto refresh token tick lock not available`);else throw e}return}if(this.refreshingDeferred!==null){this._debug(`#_autoRefreshTokenTick()`,`refresh already in flight, skipping`);return}try{let e=Date.now();try{await this._useSession(async t=>{let{data:{session:n}}=t;if(!n||!n.refresh_token||!n.expires_at){this._debug(`#_autoRefreshTokenTick()`,`no session`);return}let r=Math.floor((n.expires_at*1e3-e)/M);this._debug(`#_autoRefreshTokenTick()`,`access token expires in ${r} ticks, a tick lasts ${M}ms, refresh threshold is 3 ticks`),r<=3&&await this._callRefreshToken(n.refresh_token)})}catch(e){console.error(`Auto refresh tick failed with error. This is likely a transient error.`,e)}}finally{this._debug(`#_autoRefreshTokenTick()`,`end`)}}async _handleVisibilityChange(){if(this._debug(`#_handleVisibilityChange()`),!V()||!(window!=null&&window.addEventListener))return this.autoRefreshToken&&this.startAutoRefresh(),!1;try{this.visibilityChangedCallback=async()=>{try{await this._onVisibilityChanged(!1)}catch(e){this._debug(`#visibilityChangedCallback`,`error`,e)}},window==null||window.addEventListener(`visibilitychange`,this.visibilityChangedCallback),await this._onVisibilityChanged(!0)}catch(e){console.error(`_handleVisibilityChange`,e)}}async _onVisibilityChanged(e){let t=`#_onVisibilityChanged(${e})`;if(this._debug(t,`visibilityState`,document.visibilityState),document.visibilityState===`visible`){if(this.autoRefreshToken&&this._startAutoRefresh(),!e)if(await this.initializePromise,this.lock!=null)await this._acquireLock(this.lockAcquireTimeout,async()=>{if(document.visibilityState!==`visible`){this._debug(t,`acquired the lock to recover the session, but the browser visibilityState is no longer visible, aborting`);return}await this._recoverAndRefresh()});else{if(document.visibilityState!==`visible`){this._debug(t,`visibilityState is no longer visible, skipping recovery`);return}await this._recoverAndRefresh()}}else document.visibilityState===`hidden`&&this.autoRefreshToken&&this._stopAutoRefresh()}async _getUrlForProvider(e,t,n){let r=n?.redirectTo,i=null,a=null,o=null;this.flowType===`pkce`&&([i,a,o]=await this._getCodeChallengeAndMethod(),r=this._maybeAppendFlowIdToRedirect(r,o));let s=[`provider=${encodeURIComponent(t)}`];if(r&&s.push(`redirect_to=${encodeURIComponent(r)}`),n?.scopes&&s.push(`scopes=${encodeURIComponent(n.scopes)}`),i!=null&&a!=null){let e=new URLSearchParams({code_challenge:`${encodeURIComponent(i)}`,code_challenge_method:`${encodeURIComponent(a)}`});s.push(e.toString())}if(n?.queryParams){let e=new URLSearchParams(n.queryParams);s.push(e.toString())}return n?.skipBrowserRedirect&&s.push(`skip_http_redirect=${n.skipBrowserRedirect}`),{url:`${e}?${s.join(`&`)}`,flowId:o}}_maybeAppendFlowIdToRedirect(e,t){return!e||!t||!this.experimental.appendPkceFlowIdToRedirects?e??void 0:li(e,t)}async _getCodeChallengeAndMethod(e=!1){return ui(this.storage,this.storageKey,e,e=>this._debug(`#_getCodeChallengeAndMethod()`,`evicted oldest pending PKCE verifier slot`,e))}async _unenroll(e){try{return await this._useSession(async t=>{let{data:n,error:r}=t;return r?this._returnResult({data:null,error:r}):await Y(this.fetch,`DELETE`,`${this.url}/factors/${e.factorId}`,{headers:this.headers,jwt:n?.session?.access_token})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _enroll(e){try{return await this._useSession(async t=>{let{data:n,error:r}=t;if(r)return this._returnResult({data:null,error:r});let i=Object.assign({friendly_name:e.friendlyName,factor_type:e.factorType},e.factorType===`phone`?{phone:e.phone}:e.factorType===`totp`?{issuer:e.issuer}:{}),{data:a,error:o}=await Y(this.fetch,`POST`,`${this.url}/factors`,{body:i,headers:this.headers,jwt:n?.session?.access_token});return o?this._returnResult({data:null,error:o}):(e.factorType===`totp`&&a.type===`totp`&&a?.totp?.qr_code&&(a.totp.qr_code=`data:image/svg+xml;utf-8,${a.totp.qr_code}`),this._returnResult({data:a,error:null}))})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _verify(e){let t=async()=>{try{return await this._useSession(async t=>{let{data:n,error:r}=t;if(r)return this._returnResult({data:null,error:r});let i=Object.assign({challenge_id:e.challengeId},`webauthn`in e?{webauthn:Object.assign(Object.assign({},e.webauthn),{credential_response:e.webauthn.type===`create`?Yi(e.webauthn.credential_response):Xi(e.webauthn.credential_response)})}:{code:e.code}),{data:a,error:o}=await Y(this.fetch,`POST`,`${this.url}/factors/${e.factorId}/verify`,{body:i,headers:this.headers,jwt:n?.session?.access_token});return o?this._returnResult({data:null,error:o}):(await this._saveSession(Object.assign({expires_at:Math.round(Date.now()/1e3)+a.expires_in},a)),await this._notifyAllSubscribers(`MFA_CHALLENGE_VERIFIED`,a),this._returnResult({data:a,error:o}))})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}};return this.lock==null?t():this._acquireLock(this.lockAcquireTimeout,t)}async _challenge(e){let t=async()=>{try{return await this._useSession(async t=>{let{data:n,error:r}=t;if(r)return this._returnResult({data:null,error:r});let i=await Y(this.fetch,`POST`,`${this.url}/factors/${e.factorId}/challenge`,{body:e,headers:this.headers,jwt:n?.session?.access_token});if(i.error)return i;let{data:a}=i;if(a.type!==`webauthn`)return{data:a,error:null};switch(a.webauthn.type){case`create`:return{data:Object.assign(Object.assign({},a),{webauthn:Object.assign(Object.assign({},a.webauthn),{credential_options:Object.assign(Object.assign({},a.webauthn.credential_options),{publicKey:qi(a.webauthn.credential_options.publicKey)})})}),error:null};case`request`:return{data:Object.assign(Object.assign({},a),{webauthn:Object.assign(Object.assign({},a.webauthn),{credential_options:Object.assign(Object.assign({},a.webauthn.credential_options),{publicKey:Ji(a.webauthn.credential_options.publicKey)})})}),error:null}}})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}};return this.lock==null?t():this._acquireLock(this.lockAcquireTimeout,t)}async _challengeAndVerify(e){let{data:t,error:n}=await this._challenge({factorId:e.factorId});return n?this._returnResult({data:null,error:n}):await this._verify({factorId:e.factorId,challengeId:t.id,code:e.code})}async _listFactors(){let{data:{user:e},error:t}=await this.getUser();if(t)return{data:null,error:t};let n={all:[],phone:[],totp:[],webauthn:[],recovery_code:[]};for(let t of e?.factors??[])n.all.push(t),t.status===`verified`&&t.factor_type in n&&Array.isArray(n[t.factor_type])&&n[t.factor_type].push(t);return{data:n,error:null}}async _getAuthenticatorAssuranceLevel(e){if(e)try{let{payload:t}=qr(e),n=null;t.aal&&(n=t.aal);let r=n,{data:{user:i},error:a}=await this.getUser(e);if(a)return this._returnResult({data:null,error:a});((i?.factors)?.filter(e=>e.status===`verified`)??[]).length>0&&(r=`aal2`);let o=t.amr||[];return{data:{currentLevel:n,nextLevel:r,currentAuthenticationMethods:o},error:null}}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}let{data:{session:t},error:n}=await this.getSession();if(n)return this._returnResult({data:null,error:n});if(!t)return{data:{currentLevel:null,nextLevel:null,currentAuthenticationMethods:[]},error:null};let{payload:r}=qr(t.access_token),i=null;r.aal&&(i=r.aal);let a=i;(t.user.factors?.filter(e=>e.status===`verified`)??[]).length>0&&(a=`aal2`);let o=r.amr||[];return{data:{currentLevel:i,nextLevel:a,currentAuthenticationMethods:o},error:null}}async _getRecoveryCodesStatus(){gi(this.experimental);try{return await this._useSession(async e=>{let{data:t,error:n}=e;if(n)return this._returnResult({data:null,error:n});let{data:r,error:i}=await Y(this.fetch,`GET`,`${this.url}/factors/recovery-codes`,{headers:this.headers,jwt:t?.session?.access_token});return i?this._returnResult({data:null,error:i}):this._returnResult({data:r,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _generateRecoveryCodes(e){gi(this.experimental);try{return await this._useSession(async t=>{let{data:n,error:r}=t;if(r)return this._returnResult({data:null,error:r});let{data:i,error:a}=await Y(this.fetch,`POST`,`${this.url}/factors/recovery-codes`,{body:e?.friendlyName?{friendly_name:e.friendlyName}:void 0,headers:this.headers,jwt:n?.session?.access_token});return a?this._returnResult({data:null,error:a}):this._returnResult({data:i,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _verifyRecoveryCode(e){gi(this.experimental);let t=async()=>{try{return await this._useSession(async t=>{let{data:n,error:r}=t;if(r)return this._returnResult({data:null,error:r});let{data:i,error:a}=await Y(this.fetch,`POST`,`${this.url}/factors/recovery-codes/verify`,{body:{code:e.code},headers:this.headers,jwt:n?.session?.access_token});if(a)return this._returnResult({data:null,error:a});let o=Object.assign({expires_at:Br(i.expires_in)},i);return await this._saveSession(o),await this._notifyAllSubscribers(`MFA_CHALLENGE_VERIFIED`,o),this._returnResult({data:i,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}};return this.lock==null?t():this._acquireLock(this.lockAcquireTimeout,t)}async _regenerateRecoveryCodes(){gi(this.experimental);try{return await this._useSession(async e=>{let{data:t,error:n}=e;if(n)return this._returnResult({data:null,error:n});let{data:r,error:i}=await Y(this.fetch,`POST`,`${this.url}/factors/recovery-codes/regenerate`,{headers:this.headers,jwt:t?.session?.access_token});return i?this._returnResult({data:null,error:i}):this._returnResult({data:r,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _unenrollRecoveryCodes(){gi(this.experimental);try{return await this._useSession(async e=>{let{data:t,error:n}=e;if(n)return this._returnResult({data:null,error:n});let{data:r,error:i}=await Y(this.fetch,`DELETE`,`${this.url}/factors/recovery-codes`,{headers:this.headers,jwt:t?.session?.access_token});return i?this._returnResult({data:null,error:i}):this._returnResult({data:r,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _getAuthorizationDetails(e){try{return await this._useSession(async t=>{let{data:{session:n},error:r}=t;return r?this._returnResult({data:null,error:r}):n?await Y(this.fetch,`GET`,`${this.url}/oauth/authorizations/${e}`,{headers:this.headers,jwt:n.access_token,xform:e=>({data:e,error:null})}):this._returnResult({data:null,error:new R})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _approveAuthorization(e,t){try{return await this._useSession(async n=>{let{data:{session:r},error:i}=n;if(i)return this._returnResult({data:null,error:i});if(!r)return this._returnResult({data:null,error:new R});let a=await Y(this.fetch,`POST`,`${this.url}/oauth/authorizations/${e}/consent`,{headers:this.headers,jwt:r.access_token,body:{action:`approve`},xform:e=>({data:e,error:null})});return a.data&&a.data.redirect_url&&V()&&!t?.skipBrowserRedirect&&window.location.assign(a.data.redirect_url),a})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _denyAuthorization(e,t){try{return await this._useSession(async n=>{let{data:{session:r},error:i}=n;if(i)return this._returnResult({data:null,error:i});if(!r)return this._returnResult({data:null,error:new R});let a=await Y(this.fetch,`POST`,`${this.url}/oauth/authorizations/${e}/consent`,{headers:this.headers,jwt:r.access_token,body:{action:`deny`},xform:e=>({data:e,error:null})});return a.data&&a.data.redirect_url&&V()&&!t?.skipBrowserRedirect&&window.location.assign(a.data.redirect_url),a})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _listOAuthGrants(){try{return await this._useSession(async e=>{let{data:{session:t},error:n}=e;return n?this._returnResult({data:null,error:n}):t?await Y(this.fetch,`GET`,`${this.url}/user/oauth/grants`,{headers:this.headers,jwt:t.access_token,xform:e=>({data:e,error:null})}):this._returnResult({data:null,error:new R})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _revokeOAuthGrant(e){try{return await this._useSession(async t=>{let{data:{session:n},error:r}=t;return r?this._returnResult({data:null,error:r}):n?(await Y(this.fetch,`DELETE`,`${this.url}/user/oauth/grants`,{headers:this.headers,jwt:n.access_token,query:{client_id:e.clientId},noResolveJson:!0}),{data:{},error:null}):this._returnResult({data:null,error:new R})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async fetchJwk(e,t={keys:[]}){let n=t.keys.find(t=>t.kid===e);if(n)return n;let r=Date.now();if(n=this.jwks.keys.find(t=>t.kid===e),n&&this.jwks_cached_at+6e5>r)return n;let{data:i,error:a}=await Y(this.fetch,`GET`,`${this.url}/.well-known/jwks.json`,{headers:this.headers});if(a)throw a;return!i.keys||i.keys.length===0||(this.jwks=i,this.jwks_cached_at=r,n=i.keys.find(t=>t.kid===e),!n)?null:n}async getClaims(e,t={}){try{let n=e;if(!n){let{data:e,error:t}=await this.getSession();if(t||!e.session)return this._returnResult({data:null,error:t});n=e.session.access_token}let{header:r,payload:i,signature:a,raw:{header:o,payload:s}}=qr(n);if(!t?.allowExpired)try{pi(i.exp)}catch(e){throw new Or(e instanceof Error?e.message:`JWT validation failed`)}let c=!r.alg||r.alg.startsWith(`HS`)||!r.kid||!(`crypto`in globalThis&&`subtle`in globalThis.crypto)?null:await this.fetchJwk(r.kid,t?.keys?{keys:t.keys}:t?.jwks);if(!c){let{error:e}=await this.getUser(n);if(e)throw e;return{data:{claims:i,header:r,signature:a},error:null}}let l=mi(r.alg),u=await crypto.subtle.importKey(`jwk`,c,l,!0,[`verify`]);if(!await crypto.subtle.verify(l,u,a,zr(`${o}.${s}`)))throw new Or(`Invalid JWT signature`);return{data:{claims:i,header:r,signature:a},error:null}}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async signInWithPasskey(e){try{if(!Qi())return this._returnResult({data:null,error:new I(`Browser does not support WebAuthn`,null)});let{data:t,error:n}=await this._startPasskeyAuthentication({options:{captchaToken:e?.options?.captchaToken}});if(n||!t)return this._returnResult({data:null,error:n});let{data:r,error:i}=await ea({publicKey:Ji(t.options),signal:e?.options?.signal??Ki.createNewAbortSignal(),mediation:e?.options?.mediation});if(i||!r)return this._returnResult({data:null,error:i??new I(`WebAuthn ceremony failed`,null)});let a=Xi(r);return this._verifyPasskeyAuthentication({challengeId:t.challenge_id,credential:a})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async registerPasskey(e){try{if(!Qi())return this._returnResult({data:null,error:new I(`Browser does not support WebAuthn`,null)});let{data:t,error:n}=await this._startPasskeyRegistration();if(n||!t)return this._returnResult({data:null,error:n});let{data:r,error:i}=await $i({publicKey:qi(t.options),signal:e?.options?.signal??Ki.createNewAbortSignal()});if(i||!r)return this._returnResult({data:null,error:i??new I(`WebAuthn ceremony failed`,null)});let a=Yi(r);return this._verifyPasskeyRegistration({challengeId:t.challenge_id,credential:a})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _startPasskeyRegistration(){try{return await this._useSession(async e=>{let{data:{session:t},error:n}=e;if(n)return this._returnResult({data:null,error:n});if(!t)return this._returnResult({data:null,error:new R});let{data:r,error:i}=await Y(this.fetch,`POST`,`${this.url}/passkeys/registration/options`,{headers:this.headers,jwt:t.access_token,body:{}});return i?this._returnResult({data:null,error:i}):this._returnResult({data:r,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _verifyPasskeyRegistration(e){try{return await this._useSession(async t=>{let{data:{session:n},error:r}=t;if(r)return this._returnResult({data:null,error:r});if(!n)return this._returnResult({data:null,error:new R});let{data:i,error:a}=await Y(this.fetch,`POST`,`${this.url}/passkeys/registration/verify`,{headers:this.headers,jwt:n.access_token,body:{challenge_id:e.challengeId,credential:e.credential}});return a?this._returnResult({data:null,error:a}):this._returnResult({data:i,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _startPasskeyAuthentication(e){try{let{data:t,error:n}=await Y(this.fetch,`POST`,`${this.url}/passkeys/authentication/options`,{headers:this.headers,body:{gotrue_meta_security:{captcha_token:e?.options?.captchaToken}}});return n?this._returnResult({data:null,error:n}):this._returnResult({data:t,error:null})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _verifyPasskeyAuthentication(e){try{let{data:t,error:n}=await Y(this.fetch,`POST`,`${this.url}/passkeys/authentication/verify`,{headers:this.headers,body:{challenge_id:e.challengeId,credential:e.credential},xform:X});return n?this._returnResult({data:null,error:n}):(t.session&&(await this._saveSession(t.session),await this._notifyAllSubscribers(`SIGNED_IN`,t.session)),this._returnResult({data:t,error:null}))}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _listPasskeys(){try{return await this._useSession(async e=>{let{data:{session:t},error:n}=e;if(n)return this._returnResult({data:null,error:n});if(!t)return this._returnResult({data:null,error:new R});let{data:r,error:i}=await Y(this.fetch,`GET`,`${this.url}/passkeys`,{headers:this.headers,jwt:t.access_token,xform:e=>({data:e,error:null})});return i?this._returnResult({data:null,error:i}):this._returnResult({data:r,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _updatePasskey(e){try{return await this._useSession(async t=>{let{data:{session:n},error:r}=t;if(r)return this._returnResult({data:null,error:r});if(!n)return this._returnResult({data:null,error:new R});let{data:i,error:a}=await Y(this.fetch,`PATCH`,`${this.url}/passkeys/${e.passkeyId}`,{headers:this.headers,jwt:n.access_token,body:{friendly_name:e.friendlyName}});return a?this._returnResult({data:null,error:a}):this._returnResult({data:i,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}async _deletePasskey(e){try{return await this._useSession(async t=>{let{data:{session:n},error:r}=t;if(r)return this._returnResult({data:null,error:r});if(!n)return this._returnResult({data:null,error:new R});let{error:i}=await Y(this.fetch,`DELETE`,`${this.url}/passkeys/${e.passkeyId}`,{headers:this.headers,jwt:n.access_token,noResolveJson:!0});return i?this._returnResult({data:null,error:i}):this._returnResult({data:null,error:null})})}catch(e){if(F(e))return this._returnResult({data:null,error:e});throw e}}};ua.nextInstanceID={};var da=ua,fa=Ai,pa=da,ma=class extends pa{constructor(e){super(e)}},ha=class{constructor(e,t,n){this.supabaseUrl=e,this.supabaseKey=t;let r=or(e);if(!t)throw Error(`supabaseKey is required.`);Gn(t),$n(n),this.realtimeUrl=new URL(`realtime/v1`,r),this.realtimeUrl.protocol=this.realtimeUrl.protocol.replace(`http`,`ws`),this.authUrl=new URL(`auth/v1`,r),this.storageUrl=new URL(`storage/v1`,r),this.functionsUrl=new URL(`functions/v1`,r);let i=`sb-${r.hostname.split(`.`)[0]}-auth-token`,a={db:jn,realtime:Nn,auth:{...Mn,storageKey:i},global:An,tracePropagation:Pn},o=ar(n??{},a);this.settings=o,this.storageKey=o.auth.storageKey??``,this.headers=o.global.headers??{},o.accessToken?(this.accessToken=o.accessToken,this.auth=new Proxy({},{get:(e,t)=>{throw Error(`@supabase/supabase-js: Supabase Client is configured with the accessToken option, accessing supabase.auth.${String(t)} is not possible`)}})):this.auth=this._initSupabaseAuthClient(o.auth??{},this.headers,Vn(o.global.fetch)),this.fetch=Kn(t,e,this._getSessionToken.bind(this),o.global.fetch,o.tracePropagation),this.functionsFetch=Kn(t,e,this._getSessionToken.bind(this),o.global.fetch,o.tracePropagation,{omitApiKeyAsBearer:!0}),this.realtime=this._initRealtimeClient({headers:this.headers,accessToken:this._getAccessToken.bind(this),fetch:this.fetch,...o.realtime}),this.accessToken&&Promise.resolve(this.accessToken()).then(e=>this.realtime.setAuth(e)).catch(e=>console.warn(`Failed to set initial Realtime auth token:`,e)),this.rest=new he(new URL(`rest/v1`,r).href,{headers:this.headers,schema:o.db.schema,fetch:Vn(o.global.fetch),wrapFetch:n=>Kn(t,e,this._getSessionToken.bind(this),n,o.tracePropagation),timeout:o.db.timeout,urlLengthLimit:o.db.urlLengthLimit,retry:o.db.retry}),this.storage=new Cn(this.storageUrl.href,this.headers,this.fetch,n?.storage),o.accessToken||this._listenForAuthEvents()}get functions(){return new l(this.functionsUrl.href,{headers:this.headers,customFetch:this.functionsFetch})}from(e,t){return this.rest.from(e,t)}schema(e){return this.rest.schema(e)}getOpenApiSpec(){return this.rest.getOpenApiSpec()}rpc(e,t={},n={head:!1,get:!1,count:void 0}){return this.rest.rpc(e,t,n)}channel(e,t={config:{}}){return this.realtime.channel(e,t)}getChannels(){return this.realtime.getChannels()}removeChannel(e){return this.realtime.removeChannel(e)}removeAllChannels(){return this.realtime.removeAllChannels()}async _getSessionToken(){if(this.accessToken)return await this.accessToken();let{data:e}=await this.auth.getSession();return e.session?.access_token??null}async _getAccessToken(){return await this._getSessionToken()??this.supabaseKey}_initSupabaseAuthClient({autoRefreshToken:e,persistSession:t,detectSessionInUrl:n,storage:r,userStorage:i,storageKey:a,flowType:o,lock:s,debug:c,throwOnError:l,experimental:u,lockAcquireTimeout:d,skipAutoInitialize:f},p,m){let h={Authorization:`Bearer ${this.supabaseKey}`,apikey:`${this.supabaseKey}`};return new ma({url:this.authUrl.href,headers:{...h,...p},storageKey:a,autoRefreshToken:e,persistSession:t,detectSessionInUrl:n,storage:r,userStorage:i,flowType:o,lock:s,debug:c,throwOnError:l,experimental:u,fetch:m,lockAcquireTimeout:d,skipAutoInitialize:f,hasCustomAuthorizationHeader:Object.keys(this.headers).some(e=>e.toLowerCase()===`authorization`)})}_initRealtimeClient(e){return new St(this.realtimeUrl.href,{...e,params:{apikey:this.supabaseKey,...e?.params}})}_listenForAuthEvents(){return this.auth.onAuthStateChange((e,t)=>{this._handleTokenChanged(e,`CLIENT`,t?.access_token)})}_handleTokenChanged(e,t,n){(e===`TOKEN_REFRESHED`||e===`SIGNED_IN`||e===`INITIAL_SESSION`)&&this.changedAccessToken!==n?(this.changedAccessToken=n,this.realtime.setAuth(n)):e===`SIGNED_OUT`&&(this.realtime.setAuth(),t==`STORAGE`&&this.auth.signOut(),this.changedAccessToken=void 0)}};let ga=(e,t,n)=>new ha(e,t,n);function _a(){if(typeof window<`u`||globalThis.Deno!==void 0)return!1;let e=globalThis.process;if(!e)return!1;let t=e.version;if(t==null)return!1;let n=t.match(/^v(\d+)\./);return n?parseInt(n[1],10)<=20:!1}return _a()&&console.warn(`⚠️  Node.js 20 and below are deprecated and will no longer be supported in future versions of @supabase/supabase-js. Please upgrade to Node.js 22 or later. For more information, visit: https://github.com/orgs/supabase/discussions/45715`),e.AuthAdminApi=fa,e.AuthApiError=pr,e.AuthClient=pa,e.AuthError=P,e.AuthImplicitGrantRedirectError=_r,e.AuthInvalidCredentialsError=gr,e.AuthInvalidJwtError=Or,e.AuthInvalidTokenResponseError=z,e.AuthPKCECodeVerifierMissingError=br,e.AuthPKCEGrantCodeExchangeError=yr,e.AuthRefreshDiscardedError=wr,e.AuthRetryableFetchError=Sr,e.AuthSessionMissingError=R,e.AuthUnknownError=I,e.AuthWeakPasswordError=Er,e.CustomAuthError=L,Object.defineProperty(e,`FunctionRegion`,{enumerable:!0,get:function(){return c}}),e.FunctionsError=i,e.FunctionsFetchError=a,e.FunctionsHttpError=s,e.FunctionsRelayError=o,e.GoTrueAdminApi=Ai,e.GoTrueClient=da,e.NavigatorLockAcquireTimeoutError=Ni,e.PostgrestError=u,e.REALTIME_CHANNEL_STATES=ht,Object.defineProperty(e,`REALTIME_LISTEN_TYPES`,{enumerable:!0,get:function(){return E}}),Object.defineProperty(e,`REALTIME_POSTGRES_CHANGES_LISTEN_EVENT`,{enumerable:!0,get:function(){return mt}}),Object.defineProperty(e,`REALTIME_PRESENCE_LISTEN_EVENTS`,{enumerable:!0,get:function(){return tt}}),Object.defineProperty(e,`REALTIME_SUBSCRIBE_STATES`,{enumerable:!0,get:function(){return D}}),e.RealtimeChannel=gt,e.RealtimeClient=St,e.RealtimePostgresFilterBuilder=ft,e.RealtimePresence=nt,e.SIGN_OUT_SCOPES=ki,e.StorageApiError=zt,e.SupabaseClient=ha,e.WebSocketFactory=ge,e.createClient=ga,e.isAuthApiError=mr,e.isAuthError=F,e.isAuthImplicitGrantRedirectError=vr,e.isAuthPKCECodeVerifierMissingError=xr,e.isAuthRefreshDiscardedError=Tr,e.isAuthRetryableFetchError=Cr,e.isAuthSessionMissingError=hr,e.isAuthWeakPasswordError=Dr,e.lockInternals=Q,e.navigatorLock=Fi,e.postgresChangesFilter=pt,e.processLock=Li,e})({});</script>
 <script>
 const MANTENQR_CONFIG = {"supabaseUrl": "", "supabaseAnonKey": ""};
-const MANTENQR_VERSION = "48dd847f61";
+const MANTENQR_VERSION = "66769c84aa";
 </script>
 <script>
 "use strict";
@@ -2688,6 +2693,19 @@ const tipoOf = (e) => TIPOS[e && e.tipo] || TIPOS.split;
 const TIPOS_SERVICIO = ["Preventivo", "Correctivo", "Instalación", "Inspección"];
 // Solo estos tipos reinician el plazo del preventivo (igual que en el servidor: tg_servicio_despues)
 const REINICIA_PREVENTIVO = ["Preventivo", "Instalación"];
+const ROL = { admin: "Administrador", supervisor: "Supervisor", tecnico: "Técnico", cliente: "Cliente" };
+const ROL_DESC = { admin: "Todo, incluidos usuarios y datos de la empresa", supervisor: "Agenda, clientes, equipos, reparaciones e indicadores", tecnico: "Su agenda, escanear y registrar servicios" };
+// Cuentas sin correo: usuario@<empresa>.mantenqr.invalid (dominio reservado, nunca recibe correos)
+const DOMINIO_USUARIOS = "mantenqr.invalid";
+const USUARIO_RE = /^[a-z0-9][a-z0-9._-]{2,29}$/; // igual que la función «usuarios»
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{2,29}$/;     // igual que empresas_slug_formato
+const emailDeUsuario = (usuario, empresa) => `${usuario}@${empresa}.${DOMINIO_USUARIOS}`;
+const esCuentaUsuario = (email) => String(email || "").endsWith("." + DOMINIO_USUARIOS);
+const sinTildes = (t) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+const TITULOS = ["ing", "sr", "sra", "srta", "dr", "dra", "lic", "arq", "tec", "don", "dona"];
+const sugerirUsuario = (nombre) => { const p = sinTildes(nombre).replace(/[^a-z0-9 ]/g, "").split(/\s+/).filter((x) => x && !TITULOS.includes(x)); return p.length ? (p[0] + (p[1] ? "." + p[1] : "")).slice(0, 30) : ""; };
+const sugerirSlug = (nombre) => sinTildes(nombre).replace(/\b(s\.?a\.?c|s\.?a|e\.?i\.?r\.?l|s\.?r\.?l)\b\.?/g, "").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 30);
+function claveTemporal() { const a = "abcdefghjkmnpqrstuvwxyz23456789", r = crypto.getRandomValues(new Uint8Array(8)); return "Mqr-" + [...r].map((x) => a[x % a.length]).join(""); }
 
 /* ================= configuración del servidor ================= */
 const CFG = (() => {
@@ -2709,7 +2727,7 @@ const idb = (() => {
 
 /* ================= estado ================= */
 const S = { mode: null, role: null, uid: null, email: "", nombre: "", empresaId: null, clienteId: null, stack: [], draft: null, filter: "", cli: "all", syncing: false, syncErr: "", loading: false, authTab: "login", pending: null, lastLoad: 0, srvFilter: "" };
-const emptyDB = () => ({ empresa: null, miembros: [], clientes: [], equipos: [], visitas: [], servicios: [], reparaciones: [], outbox: [] });
+const emptyDB = () => ({ empresa: null, miembros: [], cliUsers: [], clientes: [], equipos: [], visitas: [], servicios: [], reparaciones: [], outbox: [] });
 let DB = emptyDB();
 
 const eqById = (id) => DB.equipos.find((e) => e.id === id);
@@ -2719,7 +2737,10 @@ const allSrv = () => DB.outbox.map((s) => ({ ...s, _pending: true })).concat(DB.
 const srvById = (id) => allSrv().find((s) => s.id === id);
 const sortSrv = (a, b) => b.fecha.localeCompare(a.fecha) || (b.numero || 1e9) - (a.numero || 1e9);
 const srvOf = (eqId) => allSrv().filter((s) => s.equipo_id === eqId).sort(sortSrv);
-const isAdmin = () => S.role === "admin";
+// Gestiona la operación (clientes, equipos, agenda, reparaciones): administrador o supervisor
+const isAdmin = () => S.role === "admin" || S.role === "supervisor";
+// Configura la empresa (usuarios, datos, codificación): solo el administrador
+const esAdmin = () => S.role === "admin";
 const myEquipos = () => (S.role === "cliente" ? DB.equipos.filter((e) => S.mode === "cloud" || e.cliente_id === S.clienteId) : DB.equipos.filter((e) => e.activo !== false));
 
 function estado(e) {
@@ -2778,20 +2799,22 @@ function errMsg(e) {
 }
 
 /* ================= datos de demostración ================= */
-const DEMO_KEY = "mantenqr-demo-v3";
+const DEMO_KEY = "mantenqr-demo-v4";
 function seedDemo() {
   const T = today();
-  const empresa = { id: "demo", nombre: "ClimaServ Demo S.A.C.", ruc: "20000000000", telefono: "999 000 000", email: "contacto@climaserv-demo.pe", codigo_tecnicos: "DEMO01" };
+  const empresa = { id: "demo", nombre: "ClimaServ Demo S.A.C.", ruc: "20000000000", telefono: "999 000 000", email: "contacto@climaserv-demo.pe", slug: "climaserv", max_usuarios: null };
   const miembros = [
-    { user_id: "A1", nombre: "Carmen Salas", rol: "admin", activo: true },
-    { user_id: "T1", nombre: "Luis Ramírez", rol: "tecnico", activo: true },
-    { user_id: "T2", nombre: "Miguel Torres", rol: "tecnico", activo: true },
-    { user_id: "T3", nombre: "Ana Huamán", rol: "tecnico", activo: true },
+    { user_id: "A1", nombre: "Carmen Salas", rol: "admin", activo: true, usuario: null },
+    { user_id: "T1", nombre: "Luis Ramírez", rol: "tecnico", activo: true, usuario: "luis.ramirez" },
+    { user_id: "T2", nombre: "Miguel Torres", rol: "tecnico", activo: true, usuario: "miguel.torres" },
+    { user_id: "T3", nombre: "Ana Huamán", rol: "tecnico", activo: true, usuario: "ana.huaman" },
+    { user_id: "S1", nombre: "Jorge Díaz", rol: "supervisor", activo: true, usuario: "jorge.diaz" },
   ];
+  const cliUsers = [{ cliente_id: "c1", user_id: "CU1", nombre: "Ing. Rosa Quispe", usuario: "rosa.quispe" }];
   const clientes = [
-    { id: "c1", empresa_id: "demo", nombre: "Clínica Demo Miraflores", direccion: "Av. Ejemplo 123, Miraflores", contacto: "Ing. Rosa Quispe", telefono: "", email: "", ruc: "", codigo_portal: "CLINICA1" },
-    { id: "c2", empresa_id: "demo", nombre: "Banco Demo – Agencia San Isidro", direccion: "Calle Muestra 456, San Isidro", contacto: "Sr. Jorge Paredes", telefono: "", email: "", ruc: "", codigo_portal: "BANCO002" },
-    { id: "c3", empresa_id: "demo", nombre: "Centro Comercial Demo Surco", direccion: "Av. Prueba 789, Santiago de Surco", contacto: "Ing. Carla Medina", telefono: "", email: "", ruc: "", codigo_portal: "CCSURCO3" },
+    { id: "c1", empresa_id: "demo", nombre: "Clínica Demo Miraflores", direccion: "Av. Ejemplo 123, Miraflores", contacto: "Ing. Rosa Quispe", telefono: "", email: "", ruc: "" },
+    { id: "c2", empresa_id: "demo", nombre: "Banco Demo – Agencia San Isidro", direccion: "Calle Muestra 456, San Isidro", contacto: "Sr. Jorge Paredes", telefono: "", email: "", ruc: "" },
+    { id: "c3", empresa_id: "demo", nombre: "Centro Comercial Demo Surco", direccion: "Av. Prueba 789, Santiago de Surco", contacto: "Ing. Carla Medina", telefono: "", email: "", ruc: "" },
   ];
   const E = (n, tipo, marca, modelo, cap, ref, cli, ubi, freq, hace) => ({ id: "d" + n, empresa_id: "demo", codigo: "EQ-" + pad(n), tipo, marca, modelo, capacidad: cap, refrigerante: ref, cliente_id: cli, ubicacion: ubi, frecuencia_meses: freq, ultimo_servicio: iso(addDays(T, -hace)), activo: true, condicion: "operativo" });
   const equipos = [
@@ -2824,7 +2847,7 @@ function seedDemo() {
   ];
   equipos.find((e) => e.id === "d4").condicion = "reparacion";
   const visitas = [["d2", "08:30"], ["d10", "10:00"], ["d1", "11:30"], ["d7", "15:00"]].map(([eq, h], i) => ({ id: "v" + i, empresa_id: "demo", equipo_id: eq, tecnico_id: "T1", fecha: iso(T), hora: h, estado: "pendiente" }));
-  return { empresa, miembros, clientes, equipos, visitas, servicios, reparaciones, outbox: [], fecha: iso(T) };
+  return { empresa, miembros, cliUsers, clientes, equipos, visitas, servicios, reparaciones, outbox: [], fecha: iso(T) };
 }
 function loadDemo() {
   try { const d = JSON.parse(localStorage.getItem(DEMO_KEY)); if (d && d.fecha === iso(today())) return d; } catch (e) {}
@@ -2850,7 +2873,6 @@ async function save(table, row) {
   if (S.mode === "demo") {
     saved = { ...(exists ? DB[table].find((x) => x.id === row.id) : {}), ...row, id: row.id || "d" + uuid().slice(0, 8), empresa_id: "demo" };
     if (table === "equipos" && !saved.codigo) saved.codigo = nextCodigo(saved.tipo);
-    if (table === "clientes" && !saved.codigo_portal) saved.codigo_portal = uuid().replace(/-/g, "").slice(0, 8).toUpperCase();
   } else {
     needOnline();
     const r = { ...row };
@@ -2977,13 +2999,14 @@ async function loadCloud() {
   else { S.role = null; return false; }
   const since = iso(addDays(today(), -90));
   const q = [
-    sb.from("empresas").select("id,nombre,ruc,telefono,email,plan,prefijos"),
+    sb.from("empresas").select("id,nombre,ruc,telefono,email,plan,prefijos,slug,max_usuarios"),
     sb.from("clientes").select("*").order("nombre"),
     sb.from("equipos").select("*").order("codigo"),
     sb.from("servicios").select(SRV_COLS).order("fecha", { ascending: false }).order("numero", { ascending: false }).limit(3000),
     S.role === "cliente" ? sb.rpc("reparaciones_portal") : sb.from("reparaciones").select("*").order("enviado", { ascending: false }).limit(2000),
   ];
-  if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
+  if (S.role !== "cliente") q.push(sb.from("miembros").select("user_id,rol,nombre,activo,usuario").order("nombre"), sb.from("visitas").select("*").gte("fecha", since).order("fecha"));
+  if (isAdmin()) q.push(sb.from("cliente_usuarios").select("cliente_id,user_id,nombre,usuario").order("nombre"));
   const r = await Promise.all(q);
   for (const x of r) if (x.error) throw x.error;
   if (S.role === "cliente") S.empresaId = (r[1].data.find((c) => c.id === S.clienteId) || {}).empresa_id;
@@ -2992,13 +3015,15 @@ async function loadCloud() {
   const firmas = new Map(DB.servicios.filter((s) => s.firma !== undefined).map((s) => [s.id, s.firma]));
   DB.servicios = r[3].data.map((s) => (firmas.has(s.id) ? { ...s, firma: firmas.get(s.id) } : s));
   DB.reparaciones = r[4].data;
-  DB.miembros = r[5] ? r[5].data : []; DB.visitas = r[6] ? r[6].data : [];
+  DB.miembros = r[5] ? r[5].data : []; DB.visitas = r[6] ? r[6].data : []; DB.cliUsers = r[7] ? r[7].data : [];
   S.lastLoad = Date.now();
   await persist();
   return true;
 }
 async function enterCloud(user) {
-  S.mode = "cloud"; S.uid = user.id; S.email = user.email; S.nombre = (user.user_metadata || {}).nombre || "";
+  const meta = user.user_metadata || {};
+  S.mode = "cloud"; S.uid = user.id; S.email = user.email; S.nombre = meta.nombre || "";
+  S.usuario = meta.usuario || null; S.mustChange = !!meta.debe_cambiar;
   DB = emptyDB();
   const cache = await idb.get("cache:" + user.id).catch(() => null);
   DB.outbox = (await idb.get("outbox:" + user.id).catch(() => null)) || [];
@@ -3039,21 +3064,31 @@ window.addEventListener("hashchange", () => { readHash(); if (S.role) openPendin
 
 /* ================= cuenta ================= */
 async function doLogin() {
-  const email = $("#l_email").value.trim(), password = $("#l_pass").value;
-  if (!email || !password) return toast("Escribe tu correo y contraseña");
+  let email, password = $("#l_pass").value;
+  if (S.authTab === "dueno") {
+    email = $("#l_email").value.trim();
+    if (!email || !password) return toast("Escribe tu correo y contraseña");
+  } else {
+    const emp = $("#l_emp").value.trim().toLowerCase(), usuario = $("#l_user").value.trim().toLowerCase();
+    if (!emp || !usuario || !password) return toast("Escribe la empresa, tu usuario y tu contraseña");
+    email = emailDeUsuario(usuario, emp);
+    try { localStorage.setItem("mantenqr.empresa", emp); } catch (e) {}
+  }
   const { data, error } = await sb.auth.signInWithPassword({ email, password });
-  if (error) throw error;
+  if (error) { if (/invalid login credentials/i.test(error.message) && S.authTab !== "dueno") throw new Error("Empresa, usuario o contraseña incorrectos"); throw error; }
   await enterCloud(data.user);
 }
 async function doSignup() {
   const nombre = $("#l_nombre").value.trim(), email = $("#l_email").value.trim(), password = $("#l_pass").value;
   if (!nombre || !email || !password) return toast("Completa nombre, correo y contraseña");
+  if (password.length < 8) return toast("La contraseña debe tener al menos 8 caracteres");
   const { data, error } = await sb.auth.signUp({ email, password, options: { data: { nombre }, emailRedirectTo: APP_URL } });
   if (error) throw error;
   if (!data.session) { openSheet(`<h3 style="margin:0 0 8px">Revisa tu correo</h3><p style="font-size:14px;line-height:1.6;margin:0 0 14px">Te enviamos un enlace a <b>${esc(email)}</b> para confirmar tu cuenta. Ábrelo desde este teléfono y luego entra con tu contraseña.</p><button class="btn pri" onclick="closeSheet()">Entendido</button>`); return; }
   await enterCloud(data.user);
 }
 async function doForgot() {
+  if (S.authTab !== "dueno") return openSheet(`<h3 style="margin:0 0 8px">¿Olvidaste tu contraseña?</h3><p style="font-size:14px;line-height:1.6;margin:0 0 14px">Pídele al administrador de tu empresa que te asigne una contraseña nueva desde <b>Más → Usuarios</b>. Al entrar te pedirá crear la tuya.</p><button class="btn pri" onclick="closeSheet()">Entendido</button>`);
   const email = $("#l_email").value.trim();
   if (!email) return toast("Escribe tu correo arriba y vuelve a tocar «¿Olvidaste tu contraseña?»");
   const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: APP_URL });
@@ -3062,10 +3097,11 @@ async function doForgot() {
 }
 function askNewPassword() {
   openSheet(`<h3 style="margin:0 0 12px">Nueva contraseña</h3>
-    <div class="field"><input class="input" id="np" type="password" placeholder="Mínimo 6 caracteres" autocomplete="new-password"></div>
+    <div class="field"><input class="input" id="np" type="password" placeholder="Mínimo 8 caracteres" autocomplete="new-password"></div>
     <button class="btn pri" onclick="busy(this,setNewPassword)">Guardar contraseña</button>`);
 }
 async function setNewPassword() {
+  if ($("#np").value.length < 8) return toast("La contraseña debe tener al menos 8 caracteres");
   const { error } = await sb.auth.updateUser({ password: $("#np").value });
   if (error) throw error;
   closeSheet(); toast("Contraseña actualizada");
@@ -3079,25 +3115,28 @@ async function logout() {
   render();
 }
 function enterDemo(role) {
-  S.mode = "demo"; DB = loadDemo(); S.role = role;
-  S.uid = role === "admin" ? "A1" : role === "tecnico" ? "T1" : null;
+  S.mode = "demo"; DB = loadDemo(); S.role = role; S.mustChange = false;
+  S.uid = { admin: "A1", supervisor: "S1", tecnico: "T1" }[role] || null;
   S.clienteId = role === "cliente" ? "c1" : null;
   S.empresaId = "demo"; S.nombre = role === "cliente" ? "Ing. Rosa Quispe" : (miembro(S.uid) || {}).nombre;
-  S.email = "demo@mantenqr.pe"; S.filter = ""; S.cli = "all";
+  S.email = "demo@mantenqr.pe"; S.usuario = (miembro(S.uid) || {}).usuario || (role === "cliente" ? "rosa.quispe" : null); S.filter = ""; S.cli = "all";
   closeSheet();
   startRole();
 }
 async function crearEmpresa() {
-  const n = $("#o_emp").value.trim(), ruc = $("#o_ruc").value.trim(), yo = $("#o_yo").value.trim();
+  const n = $("#o_emp").value.trim(), ruc = $("#o_ruc").value.trim(), yo = $("#o_yo").value.trim(), slug = $("#o_slug").value.trim().toLowerCase();
   if (!n || !yo) return toast("Escribe el nombre de la empresa y el tuyo");
-  const { error } = await sb.rpc("crear_empresa", { p_nombre: n, p_ruc: ruc, p_nombre_admin: yo }); if (error) throw error;
-  closeSheet(); await enterAfterJoin("¡Empresa creada! Empieza agregando tus clientes y equipos.");
+  if (!SLUG_RE.test(slug)) return toast("Identificador no válido: de 3 a 30 letras minúsculas, números o guiones");
+  const { error } = await sb.rpc("crear_empresa", { p_nombre: n, p_ruc: ruc, p_nombre_admin: yo, p_slug: slug }); if (error) throw error;
+  await enterAfterJoin("¡Empresa creada! Empieza agregando tus clientes y equipos.");
 }
-async function unirse(tipo) {
-  const c = $("#o_cod").value.trim(), yo = $("#o_yo").value.trim();
-  if (!c || !yo) return toast("Escribe el código y tu nombre");
-  const { error } = await sb.rpc(tipo === "tecnico" ? "unirse_como_tecnico" : "unirse_como_cliente", { p_codigo: c, p_nombre: yo }); if (error) throw error;
-  closeSheet(); await enterAfterJoin(tipo === "tecnico" ? "Listo: ya eres parte del equipo técnico" : "Listo: ya puedes ver tus equipos e informes");
+async function cambiarClaveInicial() {
+  const a = $("#cc1").value, b = $("#cc2").value;
+  if (a.length < 8) return toast("La contraseña debe tener al menos 8 caracteres");
+  if (a !== b) return toast("Las contraseñas no coinciden");
+  const { error } = await sb.auth.updateUser({ password: a, data: { debe_cambiar: false } });
+  if (error) throw error;
+  S.mustChange = false; startRole(); toast("Listo: ya tienes tu propia contraseña");
 }
 async function enterAfterJoin(msg) {
   const ok = await loadCloud();
@@ -3105,9 +3144,11 @@ async function enterAfterJoin(msg) {
 }
 
 /* ================= navegación ================= */
+const TABS_GESTION = [["panel", "Panel", "grid"], ["agenda", "Agenda", "cal"], ["escanear", "Escanear", "scan"], ["equipos", "Equipos", "box"], ["mas", "Más", "more"]];
 const TABS = {
+  supervisor: TABS_GESTION,
   tecnico: [["hoy", "Hoy", "home"], ["equipos", "Equipos", "box"], ["escanear", "Escanear", "scan"], ["historial", "Informes", "doc"], ["perfil", "Perfil", "user"]],
-  admin: [["panel", "Panel", "grid"], ["agenda", "Agenda", "cal"], ["escanear", "Escanear", "scan"], ["equipos", "Equipos", "box"], ["mas", "Más", "more"]],
+  admin: TABS_GESTION,
   cliente: [["c_equipos", "Mis equipos", "box"], ["c_informes", "Informes", "doc"], ["perfil", "Perfil", "user"]],
 };
 function go(n, a) { S.stack.push({ n, a }); render("push"); }
@@ -3123,6 +3164,7 @@ function render(anim) {
   const prevScroll = anim === null && $("#content") ? $("#content").scrollTop : 0;
   if (!S.mode) { app.innerHTML = Login(); return; }
   if (S.loading) { app.innerHTML = `<div class="splash"><div><span class="spin" style="width:28px;height:28px"></span>Cargando tus datos…</div></div>`; return; }
+  if (S.mustChange && S.mode === "cloud") { app.innerHTML = CambioClave(); return; }
   if (!S.role) { app.innerHTML = Onboarding(); return; }
   if (!S.stack.length) S.stack = [{ n: TABS[S.role][0][0] }];
   const cur = S.stack[S.stack.length - 1];
@@ -3189,22 +3231,38 @@ function Login() {
     <div style="font-size:13px;color:#9FB4C4;margin:0 0 10px 4px">Entrar como (demostración)</div>
     ${demoCards()}
     <div style="text-align:center;font-size:12px;color:#8AA2B5;margin-top:10px">Modo demostración · el servidor de cuentas aún no está configurado</div></div>`;
-  const signup = S.authTab === "signup";
+  const tab = S.authTab === "signup" || S.authTab === "dueno" ? S.authTab : "login";
+  let empGuardada = ""; try { empGuardada = localStorage.getItem("mantenqr.empresa") || ""; } catch (e) {}
+  const enter = `onkeydown="if(event.key==='Enter')$('#l_go').click()"`;
+  const form = tab === "login" ? `
+    <div class="field"><label>Empresa</label><input class="input" id="l_emp" value="${esc(empGuardada)}" autocapitalize="none" autocomplete="organization" spellcheck="false" placeholder="Ej.: climaserv"></div>
+    <div class="field"><label>Usuario</label><input class="input" id="l_user" autocapitalize="none" autocomplete="username" spellcheck="false" placeholder="Ej.: luis.ramirez"></div>
+    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="current-password" ${enter}></div>
+    <button class="btn pri" id="l_go" onclick="busy(this,doLogin)">Entrar</button>
+    <button class="link" onclick="doForgot()">¿Olvidaste tu contraseña?</button>
+    <button class="link" onclick="S.authTab='dueno';render()">¿Eres el dueño? Entra con tu correo</button>`
+  : tab === "dueno" ? `
+    <div class="field"><label>Correo del dueño</label><input class="input" id="l_email" type="email" autocomplete="email" placeholder="tu@empresa.pe"></div>
+    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="current-password" ${enter}></div>
+    <button class="btn pri" id="l_go" onclick="busy(this,doLogin)">Entrar</button>
+    <button class="link" onclick="busy(this,doForgot)">¿Olvidaste tu contraseña?</button>
+    <button class="link" onclick="S.authTab='login';render()">Entrar con usuario de empresa</button>`
+  : `<p style="font-size:13px;margin:0 4px 12px">Para el dueño o gerente. Después tú crearás las cuentas de tu equipo y de tus clientes: ellos no necesitan correo.</p>
+    <div class="field"><label>Tu nombre</label><input class="input" id="l_nombre" autocomplete="name" placeholder="Nombre y apellido"></div>
+    <div class="field"><label>Correo</label><input class="input" id="l_email" type="email" autocomplete="email" placeholder="tu@empresa.pe"></div>
+    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres" ${enter}></div>
+    <button class="btn pri" id="l_go" onclick="busy(this,doSignup)">Continuar</button>`;
   return `<div class="login scroll enter-tab">
     <div class="brand"><i>${ic("qr", 26)}</i>MantenQR</div>
     <p>Mantenimiento con código QR: checklist, fotos, firma e informe para tu cliente.</p>
     ${installBanner()}
-    <div class="seg"><button class="${signup ? "" : "on"}" onclick="S.authTab='login';render()">Entrar</button><button class="${signup ? "on" : ""}" onclick="S.authTab='signup';render()">Crear cuenta</button></div>
-    ${signup ? `<div class="field"><label>Tu nombre</label><input class="input" id="l_nombre" autocomplete="name" placeholder="Nombre y apellido"></div>` : ""}
-    <div class="field"><label>Correo</label><input class="input" id="l_email" type="email" autocomplete="email" placeholder="tu@empresa.pe"></div>
-    <div class="field"><label>Contraseña</label><input class="input" id="l_pass" type="password" autocomplete="${signup ? "new-password" : "current-password"}" placeholder="${signup ? "Mínimo 6 caracteres" : ""}" onkeydown="if(event.key==='Enter')$('#l_go').click()"></div>
-    <button class="btn pri" id="l_go" onclick="busy(this,${signup ? "doSignup" : "doLogin"})">${signup ? "Crear cuenta" : "Entrar"}</button>
-    ${signup ? "" : `<button class="link" onclick="busy(this,doForgot)">¿Olvidaste tu contraseña?</button>`}
+    <div class="seg"><button class="${tab === "signup" ? "" : "on"}" onclick="S.authTab='login';render()">Entrar</button><button class="${tab === "signup" ? "on" : ""}" onclick="S.authTab='signup';render()">Registrar mi empresa</button></div>
+    ${form}
     ${demo}
     <div style="text-align:center;font-size:11.5px;color:#7C95A8;margin-top:16px">v${esc(MANTENQR_VERSION)}</div></div>`;
 }
 function demoCards() {
-  return [["tecnico", "Técnico", "Agenda del día, checklist y firma", "scan"], ["admin", "Administrador", "Panel, agenda, clientes y equipos", "grid"], ["cliente", "Cliente", "Sus equipos e informes", "bldg"]]
+  return [["tecnico", "Técnico", "Agenda del día, checklist y firma", "scan"], ["supervisor", "Supervisor", "Agenda, equipos e indicadores", "cal"], ["admin", "Administrador", "Todo, incluidos los usuarios", "grid"], ["cliente", "Cliente", "Sus equipos e informes", "bldg"]]
     .map(([r, t, d, i]) => `<button class="rolecard" onclick="enterDemo('${r}')"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${t}</div><div class="t2">${d}</div></div>${ic("chev", 18)}</button>`).join("");
 }
 function demoSheet() {
@@ -3212,23 +3270,35 @@ function demoSheet() {
     <div style="background:var(--navy);padding:12px;border-radius:18px">${demoCards()}</div>`);
 }
 function Onboarding() {
+  if (esCuentaUsuario(S.email)) return `<div class="login scroll enter-tab">
+   <div class="brand"><i>${ic("qr", 26)}</i>Hola${S.nombre ? ", " + esc(S.nombre.split(" ")[0]) : ""}</div>
+   <p>Tu usuario no tiene acceso en este momento. Pídele al administrador de tu empresa que lo active.</p>
+   <button class="btn sec2" onclick="busy(this,async()=>{if(await loadCloud())startRole();else{render();toast('Aún sin acceso')}})">${ic("refresh")} Volver a intentar</button>
+   <button class="link" onclick="logout()">Cerrar sesión</button></div>`;
   return `<div class="login scroll enter-tab">
    <div class="brand"><i>${ic("qr", 26)}</i>Hola${S.nombre ? ", " + esc(S.nombre.split(" ")[0]) : ""}</div>
-   <p>Tu cuenta (${esc(S.email)}) está lista. ¿Cómo vas a usar MantenQR?</p>
-   <button class="rolecard" onclick="onbSheet('empresa')"><div class="ico">${ic("bldg")}</div><div class="grow"><div class="t1">Crear mi empresa</div><div class="t2" style="white-space:normal">Soy dueño o administrador de una empresa de mantenimiento</div></div>${ic("chev", 18)}</button>
-   <button class="rolecard" onclick="onbSheet('tecnico')"><div class="ico">${ic("scan")}</div><div class="grow"><div class="t1">Soy técnico</div><div class="t2" style="white-space:normal">Tengo el código de 6 letras que me dio mi empresa</div></div>${ic("chev", 18)}</button>
-   <button class="rolecard" onclick="onbSheet('cliente')"><div class="ico">${ic("doc")}</div><div class="grow"><div class="t1">Soy cliente</div><div class="t2" style="white-space:normal">Quiero ver los equipos e informes de mi local</div></div>${ic("chev", 18)}</button>
+   <p>Registra tu empresa. Luego crearás las cuentas de tus técnicos, supervisores y clientes.</p>
+   <div class="field"><label>Nombre de la empresa</label><input class="input" id="o_emp" placeholder="Ej.: Frío Técnico S.A.C." oninput="const s=$('#o_slug');if(!s.dataset.edit){s.value=sugerirSlug(this.value);slugFix(s)}"></div>
+   <div class="field"><label>Identificador para entrar</label><input class="input" id="o_slug" autocapitalize="none" spellcheck="false" maxlength="30" placeholder="ej.: frio-tecnico"
+     oninput="this.dataset.edit=1;slugFix(this)"></div>
+   <div class="t2" id="o_slughint" style="margin:-6px 4px 12px;white-space:normal;color:#9FB4C4"></div>
+   <div class="field"><label>RUC (opcional)</label><input class="input" id="o_ruc" inputmode="numeric" maxlength="11"></div>
+   <div class="field"><label>Tu nombre</label><input class="input" id="o_yo" value="${esc(S.nombre)}"></div>
+   <button class="btn pri" onclick="busy(this,crearEmpresa)">Crear empresa</button>
    <button class="link" onclick="logout()">Cerrar sesión</button></div>`;
 }
-function onbSheet(t) {
-  const yo = `<div class="field"><label>Tu nombre</label><input class="input" id="o_yo" value="${esc(S.nombre)}"></div>`;
-  if (t === "empresa") openSheet(`<h3 style="margin:0 0 12px">Crear mi empresa</h3>
-    <div class="field"><label>Nombre de la empresa</label><input class="input" id="o_emp" placeholder="Ej.: Frío Técnico S.A.C."></div>
-    <div class="field"><label>RUC (opcional)</label><input class="input" id="o_ruc" inputmode="numeric" maxlength="11"></div>${yo}
-    <button class="btn pri" onclick="busy(this,crearEmpresa)">Crear empresa</button>`);
-  else openSheet(`<h3 style="margin:0 0 12px">${t === "tecnico" ? "Unirme como técnico" : "Acceso de cliente"}</h3>
-    <div class="field"><label>${t === "tecnico" ? "Código de la empresa (6 caracteres)" : "Código de cliente (8 caracteres)"}</label><input class="input" id="o_cod" autocapitalize="characters" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"></div>${yo}
-    <button class="btn pri" onclick="busy(this,()=>unirse('${t}'))">Continuar</button>`);
+function slugFix(el) {
+  el.value = el.value.toLowerCase().replace(/[^a-z0-9-]/g, "");
+  $("#o_slughint").textContent = el.value ? `Tu equipo entrará con la empresa «${el.value}».` : "";
+}
+function CambioClave() {
+  return `<div class="login scroll enter-tab">
+   <div class="brand"><i>${ic("key", 26)}</i>Crea tu contraseña</div>
+   <p>Hola${S.nombre ? " " + esc(S.nombre.split(" ")[0]) : ""}: entraste con una contraseña temporal. Crea una que solo tú conozcas.</p>
+   <div class="field"><label>Nueva contraseña</label><input class="input" id="cc1" type="password" autocomplete="new-password" placeholder="Mínimo 8 caracteres"></div>
+   <div class="field"><label>Repítela</label><input class="input" id="cc2" type="password" autocomplete="new-password" onkeydown="if(event.key==='Enter')$('#cc_go').click()"></div>
+   <button class="btn pri" id="cc_go" onclick="busy(this,cambiarClaveInicial)">Guardar y entrar</button>
+   <button class="link" onclick="logout()">Cerrar sesión</button></div>`;
 }
 
 /* ================= pantallas ================= */
@@ -3663,11 +3733,11 @@ SCR.panel = () => {
   const weeks = [...Array(6)].map((_, i) => { const a = addDays(T, -7 * (5 - i) - 6), b = addDays(T, -7 * (5 - i)); return { l: fshort(b), n: srv.filter((s) => { const d = parseISO(s.fecha); return d >= a && d <= b; }).length }; });
   const mx = Math.max(1, ...weeks.map((w) => w.n));
   const urg = eqs.filter((e) => estado(e).k === "bad" || estado(e).k === "warn").sort((a, b) => estado(a).d - estado(b).d).slice(0, 8);
-  const hoy = iso(T), tecs = DB.miembros.filter((m) => m.activo);
+  const hoy = iso(T), tecs = DB.miembros.filter((m) => m.activo && m.rol === "tecnico");
   if (!eqs.length) return { t: "Panel", h: `
    <div class="hero"><div class="sm">${esc(DB.empresa ? DB.empresa.nombre : "")}</div><div class="big">Bienvenido a MantenQR</div><div class="sm">Configura tu empresa en 3 pasos</div></div>
    <div class="card list mt">
-    ${[["1. Registra tus clientes", "Los locales donde atiendes equipos", "bldg", "go('clientes')", DB.clientes.length], ["2. Carga los equipos", "Uno por uno o desde Excel", "box", "go('importar')", eqs.length], ["3. Invita a tus técnicos", "Comparte el código de tu empresa", "team", "go('tecnicos')", tecs.length > 1]]
+    ${[["1. Registra tus clientes", "Los locales donde atiendes equipos", "bldg", "go('clientes')", DB.clientes.length], ["2. Carga los equipos", "Uno por uno o desde Excel", "box", "go('importar')", eqs.length], ["3. Crea las cuentas de tu equipo", "Técnicos y supervisores, con usuario y contraseña", "team", "go('usuarios')", tecs.length > 0]]
       .map(([a, b, i, f, done]) => `<button class="item" onclick="${f}"><div class="ico" style="${done ? "background:var(--okbg);color:var(--ok)" : ""}">${ic(done ? "check" : i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}</div>` };
   return { t: "Panel", right: `<button class="iconbtn" onclick="busy(this,()=>refresh())" aria-label="Actualizar">${ic("refresh", 20)}</button>`, h: `
   <div class="hero"><div class="sm">${esc(DB.empresa ? DB.empresa.nombre : "")}</div><div class="big">${cumpl}% al día</div><div class="sm">de los equipos tienen su preventivo vigente</div></div>
@@ -3745,7 +3815,7 @@ function visitaForm(eqId, visitaId) {
   const tecs = DB.miembros.filter((m) => m.activo);
   const st = estado(e), def = v ? v.fecha : iso(st.prox > today() ? st.prox : today());
   openSheet(`<h3 style="margin:0 0 4px">${v ? "Reprogramar" : "Programar"} ${esc(e.codigo)}</h3><div class="t2" style="margin-bottom:12px">${esc(tipoOf(e).n)} ${esc(e.capacidad || "")} · ${esc(cliById(e.cliente_id).nombre)}</div>
-   <div class="field"><label>Técnico</label><select class="input" id="v_tec">${tecs.map((t) => `<option value="${t.user_id}" ${v && v.tecnico_id === t.user_id ? "selected" : ""}>${esc(t.nombre)}${t.rol === "admin" ? " (admin)" : ""}</option>`).join("")}</select></div>
+   <div class="field"><label>Técnico</label><select class="input" id="v_tec">${tecs.map((t) => `<option value="${t.user_id}" ${v && v.tecnico_id === t.user_id ? "selected" : ""}>${esc(t.nombre)}${t.rol !== "tecnico" ? ` (${ROL[t.rol].toLowerCase()})` : ""}</option>`).join("")}</select></div>
    <div class="btns"><div class="field" style="flex:1"><label>Fecha</label><input class="input" type="date" id="v_fecha" value="${def}"></div><div class="field" style="flex:1"><label>Hora</label><input class="input" type="time" id="v_hora" value="${esc(v ? v.hora : "09:00")}"></div></div>
    <button class="btn pri" onclick="busy(this,()=>saveVisita('${eqId}',${v ? `'${v.id}'` : "null"}))">${ic("check")} Guardar</button>`);
 }
@@ -3768,23 +3838,24 @@ async function delVisita(id) { await removeRow("visitas", id); closeSheet(); rer
 SCR.mas = () => ({ t: "Más", h: `
   <div class="card list">
    ${[["Clientes", `${DB.clientes.length} cliente${DB.clientes.length === 1 ? "" : "s"} · acceso al portal`, "bldg", "go('clientes')"],
-      ["Técnicos", `${DB.miembros.filter((m) => m.activo).length} persona(s) · código de invitación`, "team", "go('tecnicos')"],
+      ["Usuarios", `${DB.miembros.filter((m) => m.activo).length} activo(s) · cuentas de tu equipo`, "team", "go('usuarios')"],
       ["Importar equipos desde Excel", "Carga masiva con plantilla", "sheet", "go('importar')"],
       ["Imprimir etiquetas QR", "Hoja A4 lista para pegar", "print", "go('etiquetas')"],
       ["Exportar informes a Excel", "Todos los servicios registrados", "dl", "busy(this,exportar)"],
-      ["Datos de la empresa", "Nombre, RUC y teléfono del informe", "edit", "go('empresa')"],
-      ["Codificación de equipos", Object.keys((DB.empresa || {}).prefijos || {}).length ? "Por familia: " + Object.values(DB.empresa.prefijos).slice(0, 3).join(", ") + "…" : "Todos como EQ-0001 · activar por familia", "qr", "go('codificacion')"],
+      esAdmin() && ["Datos de la empresa", "Nombre, RUC y teléfono del informe", "edit", "go('empresa')"],
+      esAdmin() && ["Codificación de equipos", Object.keys((DB.empresa || {}).prefijos || {}).length ? "Por familia: " + Object.values(DB.empresa.prefijos).slice(0, 3).join(", ") + "…" : "Todos como EQ-0001 · activar por familia", "qr", "go('codificacion')"],
       ["Plantillas de checklist", `${Object.keys(TIPOS).length} tipos de equipo`, "check", "go('plantillas')"]]
-     .map(([a, b, i, f]) => `<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}
+     .filter(Boolean).map(([a, b, i, f]) => `<button class="item" onclick="${f}"><div class="ico">${ic(i)}</div><div class="grow"><div class="t1">${a}</div><div class="t2">${b}</div></div><span class="chev">${ic("chev", 18)}</span></button>`).join("")}
   </div>
   <div class="card list mt">${installItem()}${cuentaItems()}</div>` });
+const cuentaTxt = () => (S.usuario ? `Usuario ${S.usuario} · empresa ${(DB.empresa || {}).slug || ""}` : S.email);
 function cuentaItems() {
   return S.mode === "demo"
     ? `<button class="item" onclick="logout()"><div class="ico">${ic("swap")}</div><div class="grow"><div class="t1">Cambiar de rol / salir de la demo</div><div class="t2">Ver como técnico, administrador o cliente</div></div></button>
        <button class="item" onclick="resetDemo()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("refresh")}</div><div class="grow"><div class="t1">Reiniciar datos de demo</div></div></button>`
     : `<button class="item" onclick="busy(this,()=>refresh())"><div class="ico">${ic("refresh")}</div><div class="grow"><div class="t1">Actualizar datos</div><div class="t2">Última carga: ${S.lastLoad ? new Date(S.lastLoad).toLocaleTimeString("es-PE", { hour: "2-digit", minute: "2-digit" }) : "—"}</div></div></button>
        <button class="item" onclick="askNewPassword()"><div class="ico">${ic("key")}</div><div class="grow"><div class="t1">Cambiar contraseña</div></div></button>
-       <button class="item" onclick="logout()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("logout")}</div><div class="grow"><div class="t1">Cerrar sesión</div><div class="t2">${esc(S.email)}</div></div></button>`;
+       <button class="item" onclick="logout()"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("logout")}</div><div class="grow"><div class="t1">Cerrar sesión</div><div class="t2">${esc(cuentaTxt())}</div></div></button>`;
 }
 function resetDemo() { localStorage.removeItem(DEMO_KEY); enterDemo(S.role); toast("Datos de demo reiniciados"); }
 
@@ -3798,16 +3869,13 @@ SCR.cliente = (id) => {
   return { t: c.nombre, right: `<button class="iconbtn" onclick="clienteForm('${id}')" aria-label="Editar">${ic("edit", 20)}</button>`, h: `
    <div class="card pad"><dl class="kv"><dt>RUC</dt><dd>${esc(c.ruc || "—")}</dd><dt>Dirección</dt><dd>${esc(c.direccion || "—")}</dd><dt>Contacto</dt><dd>${esc(c.contacto || "—")}</dd><dt>Teléfono</dt><dd>${esc(c.telefono || "—")}</dd><dt>Correo</dt><dd>${esc(c.email || "—")}</dd></dl></div>
    <div class="btns mt"><button class="btn sec2" onclick="S.cli='${id}';S.filter='';go('equipos')">${ic("box")} ${n} equipos</button><button class="btn sec2" onclick="S.cli='${id}';S.filter='';go('eqform')">${ic("plus")} Equipo</button></div>
-   <div class="sec">Portal del cliente</div>
-   <div class="card pad"><p style="font-size:13.5px;color:var(--muted);margin:0 0 4px">Con este código tu cliente crea su cuenta y ve sus equipos e informes (sin poder modificar nada):</p>
-    <div class="bigcode">${esc(c.codigo_portal)}</div>
-    <button class="btn pri" onclick="invitarCliente('${id}')">${ic("share")} Enviar invitación</button></div>
+   <div class="sec">Accesos al portal del cliente</div>
+   <p style="font-size:12.5px;color:var(--muted);margin:0 4px 8px">Ven sus equipos, su estado e informes, sin poder modificar nada.</p>
+   ${listOr(DB.cliUsers.filter((u) => u.cliente_id === id).map((u) => `<button class="item" ${esAdmin() ? `onclick="accesoSheet('${u.user_id}')"` : ""}><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px">${esc(iniciales(u.nombre))}</div>
+     <div class="grow"><div class="t1">${esc(u.nombre || "—")}</div><div class="t2">Usuario: ${esc(u.usuario || "—")}</div></div>${esAdmin() ? `<span class="chev">${ic("chev", 18)}</span>` : ""}</button>`), "Aún no tiene accesos")}
+   ${esAdmin() ? `<button class="btn pri mt" onclick="usuarioForm('cliente','${id}')">${ic("plus")} Crear acceso para el cliente</button>` : ""}
    <button class="btn danger mt2" onclick="busy(this,()=>delCliente('${id}'))">${ic("trash")} Eliminar cliente</button>` };
 };
-function invitarCliente(id) {
-  const c = DB.clientes.find((x) => x.id === id);
-  compartir("Acceso a MantenQR", `Hola${c.contacto ? " " + c.contacto : ""}: desde ahora puedes ver el estado y los informes de mantenimiento de tus equipos en MantenQR.\n1. Abre ${APP_URL}\n2. Crea tu cuenta con tu correo.\n3. Elige «Soy cliente» y escribe el código: ${c.codigo_portal}\n— ${DB.empresa ? DB.empresa.nombre : ""}`);
-}
 function clienteForm(id) {
   const c = id ? DB.clientes.find((x) => x.id === id) : {}; const v = (k) => esc(c[k] || "");
   openSheet(`<h3 style="margin:0 0 12px">${id ? "Editar cliente" : "Nuevo cliente"}</h3>
@@ -3835,37 +3903,101 @@ async function delCliente(id) {
   await removeRow("clientes", id); S.stack.pop(); render("pop"); toast("Cliente eliminado");
 }
 
-SCR.tecnicos = () => ({ t: "Técnicos", h: `
-  <div class="card pad"><p style="font-size:13.5px;color:var(--muted);margin:0 0 4px">Código para que tus técnicos se unan a <b>${esc(DB.empresa ? DB.empresa.nombre : "")}</b>:</p>
-   <div class="bigcode" id="codtec">${S.mode === "demo" ? esc(DB.empresa.codigo_tecnicos) : `<span class="spin" style="width:22px;height:22px;color:var(--muted)"></span>`}</div>
-   <div class="btns"><button class="btn pri" onclick="invitarTecnico()">${ic("share")} Invitar</button><button class="btn sec2" onclick="busy(this,nuevoCodigo)">${ic("refresh")} Nuevo código</button></div>
-   <p style="font-size:12px;color:var(--muted);margin:10px 2px 0">Genera un código nuevo si alguien que ya no trabaja contigo lo conoce. Los técnicos ya unidos no se ven afectados.</p></div>
-  <div class="sec">Equipo</div>
-  ${listOr(DB.miembros.map((m) => `<button class="item" onclick="miembroSheet('${m.user_id}')" ${m.user_id === S.uid ? "disabled" : ""}><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px;${m.activo ? "" : "opacity:.4"}">${esc(iniciales(m.nombre))}</div>
-   <div class="grow"><div class="t1" style="${m.activo ? "" : "opacity:.5"}">${esc(m.nombre)}${m.user_id === S.uid ? " (tú)" : ""}</div><div class="t2">${m.rol === "admin" ? "Administrador" : "Técnico"} · ${allSrv().filter((s) => s.tecnico_id === m.user_id).length} informes</div></div>
-   ${m.activo ? "" : `<span class="pill bad">Sin acceso</span>`}</button>`), "Sin miembros")}`,
-  after() { if (S.mode === "cloud") sb.rpc("codigo_tecnicos", { emp: S.empresaId }).then(({ data, error }) => { const el = $("#codtec"); if (el) el.textContent = error ? "—" : data; S.codTec = data; }); } });
-function invitarTecnico() {
-  const cod = S.mode === "demo" ? DB.empresa.codigo_tecnicos : S.codTec;
-  if (!cod) return toast("Espera a que cargue el código");
-  compartir("Únete a MantenQR", `Hola: para registrar tus servicios en MantenQR:\n1. Abre ${APP_URL} (puedes instalarla como app).\n2. Crea tu cuenta con tu correo.\n3. Elige «Soy técnico» y escribe el código: ${cod}\n— ${DB.empresa ? DB.empresa.nombre : ""}`);
+/* ----- usuarios: las cuentas las crea el administrador (sin correo) ----- */
+SCR.usuarios = () => {
+  const emp = DB.empresa || {}, activos = DB.miembros.filter((m) => m.activo).length;
+  const orden = { admin: 0, supervisor: 1, tecnico: 2 };
+  const lista = DB.miembros.slice().sort((a, b) => (b.activo - a.activo) || orden[a.rol] - orden[b.rol] || a.nombre.localeCompare(b.nombre));
+  return { t: "Usuarios", right: esAdmin() ? `<button class="iconbtn" onclick="usuarioForm()" aria-label="Nuevo usuario">${ic("plus", 22)}</button>` : "", h: `
+  <div class="card pad"><div class="t2" style="white-space:normal">Tu equipo entra en MantenQR con:</div>
+   <div class="row" style="justify-content:space-between;margin-top:6px"><div><div style="font-size:12px;color:var(--muted)">Empresa</div><b style="font-size:18px">${esc(emp.slug || "")}</b></div>
+   <div style="text-align:right"><div style="font-size:12px;color:var(--muted)">Usuarios activos</div><b style="font-size:18px">${activos}${emp.max_usuarios ? " de " + emp.max_usuarios : ""}</b></div></div>
+   ${emp.max_usuarios && activos >= emp.max_usuarios ? `<p style="font-size:12.5px;color:var(--bad);margin:8px 0 0">Llegaste al máximo de usuarios de tu plan. Desactiva uno o mejora tu plan.</p>` : ""}</div>
+  ${esAdmin() ? `<button class="btn pri mt" onclick="usuarioForm()">${ic("plus")} Nuevo usuario</button>` : ""}
+  <div class="sec">Equipo de trabajo</div>
+  ${listOr(lista.map((m) => `<button class="item" ${esAdmin() && m.user_id !== S.uid ? `onclick="miembroSheet('${m.user_id}')"` : ""}><div class="ico" style="border-radius:50%;font-weight:700;font-size:13px;${m.activo ? "" : "opacity:.4"}">${esc(iniciales(m.nombre))}</div>
+   <div class="grow"><div class="t1" style="${m.activo ? "" : "opacity:.5"}">${esc(m.nombre)}${m.user_id === S.uid ? " (tú)" : ""}</div><div class="t2">${m.usuario ? "Usuario: " + esc(m.usuario) : "Entra con su correo (dueño)"}</div></div>
+   ${m.activo ? `<span class="pill ${m.rol === "admin" ? "info" : m.rol === "supervisor" ? "warn" : "ok"}">${ROL[m.rol]}</span>` : `<span class="pill bad">Sin acceso</span>`}</button>`), "Sin usuarios")}
+  <p style="font-size:12.5px;color:var(--muted);margin:12px 4px">Los accesos de tus clientes se crean desde la ficha de cada cliente.</p>` };
+};
+function usuarioForm(rol, clienteId) {
+  const cli = rol === "cliente", c = cli ? DB.clientes.find((x) => x.id === clienteId) : null;
+  openSheet(`<h3 style="margin:0 0 4px">${cli ? "Acceso para " + esc(c.nombre) : "Nuevo usuario"}</h3><div class="t2" style="margin-bottom:12px;white-space:normal">Entrará con la empresa <b>${esc(DB.empresa.slug)}</b>, su usuario y la contraseña temporal.</div>
+   <div class="field"><label>Nombre y apellido</label><input class="input" id="u_nombre" value="${esc(cli ? c.contacto || "" : "")}" oninput="const u=$('#u_user');if(!u.dataset.edit)u.value=sugerirUsuario(this.value)"></div>
+   <div class="field"><label>Usuario</label><input class="input" id="u_user" value="${esc(cli ? sugerirUsuario(c.contacto || "") : "")}" autocapitalize="none" spellcheck="false" maxlength="30" placeholder="ej.: luis.ramirez" oninput="this.dataset.edit=1;this.value=this.value.toLowerCase().replace(/[^a-z0-9._-]/g,'')"></div>
+   ${cli ? "" : `<div class="field"><label>Tipo de usuario</label>${["tecnico", "supervisor", "admin"].map((r, i) => `<label class="radio"><input type="radio" name="u_rol" value="${r}" ${i === 0 ? "checked" : ""}><span><b>${ROL[r]}</b><br><small>${ROL_DESC[r]}</small></span></label>`).join("")}</div>`}
+   <div class="field"><label>Contraseña temporal</label><input class="input" id="u_pass" value="${claveTemporal()}" autocapitalize="none" spellcheck="false"></div>
+   <button class="btn pri" onclick="busy(this,()=>crearUsuario(${cli ? `'${clienteId}'` : "null"}))">${ic("check")} Crear usuario</button>`);
 }
-async function nuevoCodigo() {
-  if (!(await confirmar("¿Generar un código nuevo? El anterior dejará de funcionar para nuevas personas.", "Generar"))) return;
-  if (S.mode === "demo") { DB.empresa.codigo_tecnicos = uuid().slice(0, 6).toUpperCase(); saveDemo(); rerender(); return; }
-  const { data, error } = await sb.rpc("nuevo_codigo_tecnicos", { emp: S.empresaId }); if (error) throw error;
-  S.codTec = data; const el = $("#codtec"); if (el) el.textContent = data; toast("Código nuevo listo");
+async function crearUsuario(clienteId) {
+  const nombre = $("#u_nombre").value.trim(), usuario = $("#u_user").value.trim().toLowerCase(), password = $("#u_pass").value;
+  const rol = clienteId ? "cliente" : (document.querySelector("input[name=u_rol]:checked") || {}).value;
+  if (!nombre) return toast("Escribe el nombre");
+  if (!USUARIO_RE.test(usuario)) return toast("Usuario no válido: de 3 a 30 letras minúsculas, números, punto o guion");
+  if (password.length < 8) return toast("La contraseña temporal debe tener al menos 8 caracteres");
+  let user_id;
+  if (S.mode === "cloud") {
+    needOnline();
+    const data = await llamarUsuarios({ accion: "crear", empresa_id: S.empresaId, nombre, usuario, rol, cliente_id: clienteId, password });
+    user_id = data.user_id;
+  } else {
+    if (DB.miembros.some((m) => m.usuario === usuario) || DB.cliUsers.some((u) => u.usuario === usuario)) return toast(`El usuario «${usuario}» ya existe en tu empresa`);
+    user_id = "U" + uuid().slice(0, 8);
+  }
+  if (clienteId) DB.cliUsers.push({ cliente_id: clienteId, user_id, nombre, usuario });
+  else DB.miembros.push({ user_id, nombre, rol, activo: true, usuario });
+  await persist(); rerender();
+  credenciales(nombre, usuario, password, true);
+}
+// Llama a la función del servidor «usuarios» y traduce sus errores
+async function llamarUsuarios(body) {
+  const { data, error } = await sb.functions.invoke("usuarios", { body });
+  if (error) {
+    let m = null; try { m = await error.context.json(); } catch (e) {}
+    if (!m && /failed to send|fetch/i.test(error.message)) throw new Error("No se pudo contactar al servidor de usuarios. ¿Está instalada la función «usuarios»? (ver CONFIGURAR-SERVIDOR.md)");
+    throw new Error((m && m.error) || error.message);
+  }
+  return data;
+}
+function credenciales(nombre, usuario, password, nuevo) {
+  const txt = `Hola ${nombre.split(" ")[0]}: ${nuevo ? "este es tu acceso" : "tu contraseña fue restablecida"} a MantenQR de ${DB.empresa.nombre}.\n1. Abre ${APP_URL} (puedes instalarla como app).\n2. Empresa: ${DB.empresa.slug}\n   Usuario: ${usuario}\n   Contraseña temporal: ${password}\n3. Al entrar te pedirá crear tu propia contraseña.`;
+  S.cred = txt;
+  openSheet(`<h3 style="margin:0 0 4px">${nuevo ? "Usuario creado" : "Contraseña restablecida"}</h3><div class="t2" style="margin-bottom:12px;white-space:normal">Envíale estos datos a ${esc(nombre)}. La contraseña temporal no se vuelve a mostrar.</div>
+   <div class="card pad"><dl class="kv"><dt>Empresa</dt><dd><b>${esc(DB.empresa.slug)}</b></dd><dt>Usuario</dt><dd><b>${esc(usuario)}</b></dd><dt>Contraseña</dt><dd><b>${esc(password)}</b></dd></dl></div>
+   <button class="btn pri mt" onclick="compartir('Acceso a MantenQR', S.cred)">${ic("share")} Enviar por WhatsApp u otra app</button>
+   <button class="btn sec2 mt" onclick="closeSheet()">Listo</button>`);
 }
 function miembroSheet(uid) {
   const m = miembro(uid);
-  openSheet(`<h3 style="margin:0 0 12px">${esc(m.nombre)}</h3>
+  openSheet(`<h3 style="margin:0 0 4px">${esc(m.nombre)}</h3><div class="t2" style="margin-bottom:12px">${ROL[m.rol]} · ${m.usuario ? "usuario " + esc(m.usuario) : "entra con correo"}</div>
+   <div class="field"><label>Tipo de usuario</label><div class="tipo-chips" style="margin:0">${["tecnico", "supervisor", "admin"].map((r) => `<button class="chip ${m.rol === r ? "on" : ""}" onclick="busy(this,()=>setMiembro('${uid}',{rol:'${r}'}))">${ROL[r]}</button>`).join("")}</div></div>
    <div class="card list">
-    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{rol:'${m.rol === "admin" ? "tecnico" : "admin"}'}))"><div class="ico">${ic("swap")}</div><div class="grow"><div class="t1">${m.rol === "admin" ? "Pasar a técnico" : "Hacer administrador"}</div><div class="t2">${m.rol === "admin" ? "Ya no podrá editar clientes ni equipos" : "Podrá editar clientes, equipos y agenda"}</div></div></button>
-    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{activo:${!m.activo}}))"><div class="ico" style="${m.activo ? "background:var(--badbg);color:var(--bad)" : ""}">${ic(m.activo ? "x" : "check")}</div><div class="grow"><div class="t1">${m.activo ? "Quitar acceso" : "Devolver acceso"}</div><div class="t2">${m.activo ? "Sus informes se conservan" : ""}</div></div></button></div>`);
+    ${m.usuario ? `<button class="item" onclick="busy(this,()=>restablecer('${uid}'))"><div class="ico">${ic("key")}</div><div class="grow"><div class="t1">Restablecer contraseña</div><div class="t2">Genera una temporal para enviársela</div></div></button>` : ""}
+    <button class="item" onclick="busy(this,()=>setMiembro('${uid}',{activo:${!m.activo}}))"><div class="ico" style="${m.activo ? "background:var(--badbg);color:var(--bad)" : ""}">${ic(m.activo ? "x" : "check")}</div><div class="grow"><div class="t1">${m.activo ? "Quitar acceso" : "Devolver acceso"}</div><div class="t2">${m.activo ? "Ya no podrá entrar; sus informes se conservan" : "Podrá volver a entrar con su usuario"}</div></div></button></div>`);
 }
 async function setMiembro(uid, patch) {
   if (S.mode === "cloud") { needOnline(); const { error } = await sb.from("miembros").update(patch).eq("empresa_id", S.empresaId).eq("user_id", uid); if (error) throw error; }
+  else if (patch.rol && patch.rol !== "admin" && !DB.miembros.some((m) => m.user_id !== uid && m.rol === "admin" && m.activo)) return toast("La empresa debe tener al menos un administrador activo");
   Object.assign(miembro(uid), patch); await persist(); closeSheet(); rerender(); toast("Cambios guardados");
+}
+async function restablecer(uid) {
+  const u = miembro(uid) || DB.cliUsers.find((x) => x.user_id === uid), password = claveTemporal();
+  if (!(await confirmar(`¿Restablecer la contraseña de ${u.nombre}? La actual dejará de funcionar.`, "Restablecer"))) return;
+  if (S.mode === "cloud") { needOnline(); await llamarUsuarios({ accion: "clave", empresa_id: S.empresaId, user_id: uid, password }); }
+  credenciales(u.nombre, u.usuario, password, false);
+}
+function accesoSheet(uid) {
+  const u = DB.cliUsers.find((x) => x.user_id === uid);
+  openSheet(`<h3 style="margin:0 0 4px">${esc(u.nombre)}</h3><div class="t2" style="margin-bottom:12px">Acceso al portal · usuario ${esc(u.usuario || "—")}</div>
+   <div class="card list">
+    ${u.usuario ? `<button class="item" onclick="busy(this,()=>restablecer('${uid}'))"><div class="ico">${ic("key")}</div><div class="grow"><div class="t1">Restablecer contraseña</div></div></button>` : ""}
+    <button class="item" onclick="busy(this,()=>quitarAcceso('${uid}'))"><div class="ico" style="background:var(--badbg);color:var(--bad)">${ic("trash")}</div><div class="grow"><div class="t1">Quitar acceso</div><div class="t2">Ya no podrá ver los equipos ni informes</div></div></button></div>`);
+}
+async function quitarAcceso(uid) {
+  const u = DB.cliUsers.find((x) => x.user_id === uid);
+  if (!(await confirmar(`¿Quitar el acceso de ${u.nombre}?`, "Quitar", true))) return accesoSheet(uid);
+  if (S.mode === "cloud") { needOnline(); const { error } = await sb.from("cliente_usuarios").delete().eq("cliente_id", u.cliente_id).eq("user_id", uid); if (error) throw error; }
+  DB.cliUsers = DB.cliUsers.filter((x) => x.user_id !== uid); await persist(); closeSheet(); rerender(); toast("Acceso quitado");
 }
 
 SCR.empresa = () => { const e = DB.empresa || {}; const v = (k) => esc(e[k] || ""); return { t: "Datos de la empresa", h: `
@@ -4048,11 +4180,11 @@ SCR.c_informes = () => {
   return { t: "Informes", h: listOr(allSrv().filter((s) => ids.has(s.equipo_id)).sort(sortSrv).map(srvItem), "Aún no hay informes") };
 };
 SCR.perfil = () => {
-  const rol = { admin: "Administrador", tecnico: "Técnico", cliente: "Cliente" }[S.role];
+  const rol = ROL[S.role];
   const lugar = S.role === "cliente" ? (DB.clientes.find((x) => x.id === S.clienteId) || {}).nombre : DB.empresa && DB.empresa.nombre;
   return { t: "Perfil", h: `
   <div class="card pad row"><div class="ico" style="width:56px;height:56px;border-radius:50%;font-size:20px;font-weight:700">${esc(iniciales(S.nombre))}</div>
-   <div class="grow"><div class="t1" style="font-size:17px">${esc(S.nombre)}</div><div class="t2">${rol} · ${esc(lugar || "")}</div><div class="t2">${esc(S.email)}</div></div></div>
+   <div class="grow"><div class="t1" style="font-size:17px">${esc(S.nombre)}</div><div class="t2">${rol} · ${esc(lugar || "")}</div><div class="t2">${esc(cuentaTxt())}</div></div></div>
   ${S.mode === "cloud" && S.role !== "cliente" ? `<div class="card pad mt row"><div class="ico" style="background:${DB.outbox.length ? "var(--warnbg);color:var(--warn)" : "var(--okbg);color:var(--ok)"}">${ic(DB.outbox.length ? "refresh" : "check")}</div><div class="grow"><div class="t1">${DB.outbox.length ? DB.outbox.length + " informe(s) por enviar" : "Todo sincronizado"}</div><div class="t2" style="white-space:normal">${S.syncErr ? esc(S.syncErr) : navigator.onLine ? "Conectado" : "Sin conexión"}</div></div>${DB.outbox.length ? `<button class="btn sm pri" onclick="busy(this,()=>sync(true))">Enviar</button>` : ""}</div>` : ""}
   <div class="card list mt">${installItem()}${cuentaItems()}</div>
   <p style="text-align:center;font-size:11.5px;color:var(--muted);margin-top:16px">MantenQR v${esc(MANTENQR_VERSION)}</p>` };

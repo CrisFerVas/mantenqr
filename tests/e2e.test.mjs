@@ -31,10 +31,26 @@ async function telefono(nombre) {
 const shot = (p, f) => p.screenshot({ path: path.join(SHOTS, f) });
 const toastHas = async (p, txt) => p.waitForFunction((t) => document.querySelector('#toast').textContent.includes(t), txt, { timeout: 15000 });
 async function registrar(p, nombre, email) {
-  await p.getByRole('button', { name: 'Crear cuenta' }).first().click();
+  await p.getByRole('button', { name: 'Registrar mi empresa' }).first().click();
   await p.fill('#l_nombre', nombre); await p.fill('#l_email', email); await p.fill('#l_pass', 'clave-segura-123');
   await p.click('#l_go');
-  await p.waitForSelector('text=¿Cómo vas a usar MantenQR?');
+  await p.waitForSelector('text=Registra tu empresa');
+}
+// El administrador crea una cuenta desde la app; devuelve la contraseña temporal
+async function crearUsuarioUI(p, nombre, rol) {
+  if (nombre) await p.fill('#u_nombre', nombre);
+  if (rol) await p.locator(`input[name=u_rol][value=${rol}]`).check();
+  const usuario = await p.inputValue('#u_user'), clave = await p.inputValue('#u_pass');
+  await p.locator('#sheet').getByRole('button', { name: /Crear usuario/ }).click();
+  await p.waitForSelector('#sheet >> text=Usuario creado', { timeout: 20000 });
+  return { usuario, clave };
+}
+async function entrarUI(p, empresa, usuario, clave, nueva) {
+  await p.fill('#l_emp', empresa); await p.fill('#l_user', usuario); await p.fill('#l_pass', clave);
+  await p.click('#l_go');
+  await p.waitForSelector('text=Crea tu contraseña');
+  await p.fill('#cc1', nueva); await p.fill('#cc2', nueva);
+  await p.click('#cc_go');
 }
 const tap = (p, txt) => p.locator('#app').getByText(txt, { exact: false }).first().click();
 
@@ -44,9 +60,11 @@ try {
   await shot(A.p, '01-login.png');
   await registrar(A.p, 'Ana Admin', `admin-${rnd}@prueba.pe`);
   await shot(A.p, '02-onboarding.png');
-  await tap(A.p, 'Crear mi empresa');
   await A.p.fill('#o_emp', 'Frío Prueba SAC'); await A.p.fill('#o_ruc', '20123456789');
-  await A.p.locator('#sheet').getByRole('button', { name: 'Crear empresa' }).click();
+  assert.equal(await A.p.inputValue('#o_slug'), 'frio-prueba'); // sugerido a partir del nombre
+  const SLUG = 'frio-' + rnd;
+  await A.p.fill('#o_slug', SLUG);
+  await A.p.getByRole('button', { name: 'Crear empresa' }).click();
   await A.p.waitForSelector('text=Configura tu empresa en 3 pasos');
   await shot(A.p, '03-panel-vacio.png');
   paso('el administrador crea su cuenta y su empresa');
@@ -55,16 +73,19 @@ try {
   await A.p.locator('.hdr .iconbtn').last().click();
   await A.p.fill('#c_nombre', 'Clínica Prueba'); await A.p.fill('#c_contacto', 'Ing. Rosa Quispe'); await A.p.fill('#c_direccion', 'Av. Siempre Viva 123');
   await A.p.locator('#sheet').getByRole('button', { name: 'Guardar' }).click();
-  await A.p.waitForSelector('text=Portal del cliente');
-  const codCliente = (await A.p.textContent('.bigcode')).trim();
-  assert.match(codCliente, /^[A-F0-9]{8}$/);
+  await A.p.waitForSelector('text=Accesos al portal del cliente');
+  await A.p.getByRole('button', { name: /Crear acceso para el cliente/ }).click();
+  assert.equal(await A.p.inputValue('#u_user'), 'rosa.quispe'); // sin el «Ing.»
+  const accCli = await crearUsuarioUI(A.p);
+  await A.p.locator('#sheet').getByRole('button', { name: 'Listo' }).click();
+  await A.p.waitForSelector('text=Usuario: rosa.quispe');
   await A.p.getByRole('button', { name: 'Equipo', exact: true }).click();
   await A.p.fill('#f_marca', 'Midea'); await A.p.fill('#f_capacidad', '24 000 BTU'); await A.p.fill('#f_ubicacion', 'Consultorio 204');
   await A.p.selectOption('#f_frecuencia_meses', '3');
   await A.p.getByRole('button', { name: /Guardar y generar QR/ }).click();
   await A.p.waitForSelector('text=Etiqueta QR');
   await shot(A.p, '04-etiqueta.png');
-  paso(`crea un cliente (código de portal ${codCliente}) y un equipo con su etiqueta QR`);
+  paso('crea un cliente con su acceso al portal (usuario rosa.quispe) y un equipo con su etiqueta QR');
 
   await A.p.evaluate(() => { S.stack = [{ n: 'importar' }]; render('tab'); });
   await A.p.setInputFiles('input[type=file]', path.join(ROOT, 'tests/fixtures/equipos.xlsx'));
@@ -77,20 +98,22 @@ try {
   await shot(A.p, '06-equipos.png');
   paso('importa 3 equipos desde Excel (crea el cliente que faltaba y reconoce «VRV» como VRF)');
 
-  await A.p.evaluate(() => { S.stack = [{ n: 'mas' }, { n: 'tecnicos' }]; render('push'); });
-  await A.p.waitForFunction(() => /^[A-F0-9]{6}$/.test(document.querySelector('#codtec').textContent.trim()));
-  const codTec = (await A.p.textContent('#codtec')).trim();
-  await shot(A.p, '07-tecnicos.png');
-  paso(`ve el código para técnicos (${codTec})`);
+  await A.p.evaluate(() => { S.stack = [{ n: 'mas' }]; render('tab'); });
+  await A.p.getByText('Usuarios', { exact: true }).click();
+  await A.p.getByRole('button', { name: /Nuevo usuario/ }).first().click();
+  const accTec = await crearUsuarioUI(A.p, 'Luis Técnico', 'tecnico');
+  assert.equal(accTec.usuario, 'luis.tecnico');
+  await shot(A.p, '07-usuario-creado.png');
+  await A.p.locator('#sheet').getByRole('button', { name: 'Listo' }).click();
+  await A.p.waitForSelector('text=Usuario: luis.tecnico');
+  paso(`crea la cuenta del técnico: empresa ${SLUG}, usuario ${accTec.usuario}, contraseña temporal`);
 
   // ---------- técnico ----------
   const T = await telefono('tecnico');
-  await registrar(T.p, 'Luis Técnico', `tec-${rnd}@prueba.pe`);
-  await tap(T.p, 'Soy técnico');
-  await T.p.fill('#o_cod', codTec.toLowerCase());
-  await T.p.locator('#sheet').getByRole('button', { name: 'Continuar' }).click();
+  await shot(T.p, '01-login.png');
+  await entrarUI(T.p, SLUG, accTec.usuario, accTec.clave, 'clave-de-luis-1');
   await T.p.waitForSelector('text=Mi agenda');
-  paso('el técnico se registra y se une con el código');
+  paso('el técnico entra con empresa + usuario + contraseña temporal y crea su propia contraseña');
 
   await A.p.evaluate(() => refresh(true));
   await A.p.waitForFunction(() => DB.miembros.length === 2);
@@ -161,10 +184,7 @@ try {
 
   // ---------- cliente ----------
   const C = await telefono('cliente');
-  await registrar(C.p, 'Rosa Quispe', `cli-${rnd}@prueba.pe`);
-  await tap(C.p, 'Soy cliente');
-  await C.p.fill('#o_cod', codCliente);
-  await C.p.locator('#sheet').getByRole('button', { name: 'Continuar' }).click();
+  await entrarUI(C.p, SLUG, accCli.usuario, accCli.clave, 'clave-de-rosa-1');
   await C.p.waitForSelector('.hero:has-text("Clínica Prueba")');
   const visibles = await C.p.evaluate(() => DB.equipos.map((e) => e.codigo).sort());
   assert.deepEqual(visibles, ['EQ-0001', 'EQ-0003']); // el chiller del Excel es de la misma clínica
@@ -174,7 +194,7 @@ try {
   await C.p.waitForFunction(() => { const i = [...document.querySelectorAll('.rep .ph img')]; return i.length === 2 && i.every((x) => x.naturalWidth > 0); }, null, { timeout: 15000 });
   await C.p.waitForSelector('.rep .sign img');
   await shot(C.p, '15-cliente-informe.png');
-  paso('el cliente entra con su código: ve solo sus 2 equipos y el informe con fotos y firma');
+  paso('el cliente entra con su usuario: ve solo sus 2 equipos y el informe con fotos y firma');
 
   // ---------- administrador ve todo ----------
   await A.p.evaluate(() => refresh(true));
@@ -291,6 +311,32 @@ try {
   await A.p.waitForSelector('text=Registrar servicio');
   assert.equal(await A.p.evaluate(() => DB.equipos.find((e) => e.codigo === 'SPL-0001').activo), true);
   paso('dar de baja un equipo conserva sus informes, lo saca de los indicadores y se puede reactivar');
+
+  // ---------- supervisor y restablecer contraseña ----------
+  await A.p.evaluate(() => { S.stack = [{ n: 'mas' }, { n: 'usuarios' }]; render('push'); });
+  await A.p.getByRole('button', { name: /Nuevo usuario/ }).first().click();
+  const accSup = await crearUsuarioUI(A.p, 'Sara Supervisora', 'supervisor');
+  await A.p.locator('#sheet').getByRole('button', { name: 'Listo' }).click();
+  const Sp = await telefono('supervisor');
+  await entrarUI(Sp.p, SLUG, accSup.usuario, accSup.clave, 'clave-de-sara-1');
+  await Sp.p.waitForSelector('.hdr h2:has-text("Panel")');
+  await Sp.p.evaluate(() => tab('mas'));
+  await Sp.p.waitForSelector('text=Importar equipos desde Excel');
+  assert.equal(await Sp.p.getByText('Datos de la empresa').count(), 0, 'el supervisor no configura la empresa');
+  await Sp.p.getByText('Usuarios', { exact: true }).click();
+  assert.equal(await Sp.p.getByRole('button', { name: /Nuevo usuario/ }).count(), 0, 'el supervisor no crea usuarios');
+  await shot(Sp.p, '22-supervisor-usuarios.png');
+  paso('el supervisor entra al panel; ve el equipo pero no crea usuarios ni configura la empresa');
+
+  await A.p.getByText('Luis Técnico').first().click();
+  await A.p.locator('#sheet').getByText('Restablecer contraseña').click();
+  await A.p.locator('#sheet').getByRole('button', { name: 'Restablecer' }).click();
+  await A.p.waitForSelector('#sheet >> text=Contraseña restablecida', { timeout: 20000 });
+  const nuevaTemp = (await A.p.locator('#sheet dd').nth(2).textContent()).trim();
+  const T2 = await telefono('tecnico-2');
+  await entrarUI(T2.p, SLUG, accTec.usuario, nuevaTemp, 'otra-clave-luis-2');
+  await T2.p.waitForSelector('text=Mi agenda');
+  paso('el administrador restablece la contraseña del técnico, que entra y crea otra nueva');
 
   // demo sigue funcionando
   const D = await browser.newPage();
